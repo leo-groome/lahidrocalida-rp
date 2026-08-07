@@ -64,6 +64,7 @@
 
         <ul>
           <li><a href="#menu" @click="close">Menú</a></li>
+          <li><a href="#eventos" @click="close">Eventos</a></li>
           <li><a href="#nosotros" @click="close">Nosotros</a></li>
           <li><a href="#contacto" @click="close">Contacto</a></li>
           <li>
