@@ -6,6 +6,23 @@
     <p class="ubicacion__eyebrow">UBICACIÓN</p>
     <h2 class="ubicacion__heading" data-reveal>Visítanos</h2>
 
+    <!-- Banner del Espacio Real -->
+    <div class="ubicacion__ambiente" data-reveal="up">
+      <div class="ubicacion__ambiente-card">
+        <img
+          src="/real-images/imagenes-Lugares/ImagenMesas.webp"
+          alt="Comedor amplio y mesas de La Hidrocálida Pozolería"
+          class="ubicacion__ambiente-img"
+          loading="lazy"
+          decoding="async"
+        />
+        <div class="ubicacion__ambiente-overlay">
+          <span class="ubicacion__ambiente-tag">NUESTRO ESPACIO</span>
+          <h3 class="ubicacion__ambiente-title">Un ambiente cómodo, amplio y 100% familiar</h3>
+        </div>
+      </div>
+    </div>
+
     <div class="ubicacion__grid">
       <!-- Info column -->
       <div class="ubicacion__info" data-reveal="left">
@@ -165,8 +182,67 @@
   font-size: clamp(1.875rem, 3.5vw, 2.75rem);
   font-weight: 700;
   color: var(--color-navy);
-  margin-bottom: var(--space-2xl);
+  margin-bottom: var(--space-xl);
   line-height: 1.15;
+}
+
+/* Ambiente / Espacio Real Card */
+.ubicacion__ambiente {
+  margin-bottom: var(--space-2xl);
+}
+
+.ubicacion__ambiente-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  max-height: 360px;
+}
+
+.ubicacion__ambiente-img {
+  width: 100%;
+  height: 360px;
+  object-fit: cover;
+  display: block;
+  transition: transform 600ms var(--ease-out);
+}
+
+.ubicacion__ambiente-card:hover .ubicacion__ambiente-img {
+  transform: scale(1.03);
+}
+
+.ubicacion__ambiente-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(14, 27, 46, 0.85) 0%,
+    rgba(14, 27, 46, 0.3) 50%,
+    transparent 100%
+  );
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: var(--space-xl);
+  color: var(--color-white);
+}
+
+.ubicacion__ambiente-tag {
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-yellow);
+  margin-bottom: var(--space-xs);
+}
+
+.ubicacion__ambiente-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+  font-weight: 700;
+  color: var(--color-white);
+  line-height: 1.25;
 }
 
 .ubicacion__grid {

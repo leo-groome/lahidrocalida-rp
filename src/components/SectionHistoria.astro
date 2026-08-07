@@ -5,13 +5,20 @@
   <div class="historia__container">
     <div class="historia__img-col" data-reveal="right">
       <img
-        src="/real-images/PozoleRojo2.webp"
-        alt="Bowl de pozole rojo La Hidrocálida"
+        src="/real-images/imagenes-Lugares/ImagenCocina.webp"
+        alt="Cocina tradicional y preparación artesanal en La Hidrocálida Pozolería"
         class="historia__img"
         loading="lazy"
         decoding="async"
         data-parallax
       />
+      <div class="historia__badge">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+        <span>Cocina 100% Auténtica</span>
+      </div>
     </div>
 
     <div class="historia__text-col" data-reveal="left">
@@ -69,6 +76,31 @@
   object-fit: cover;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
+}
+
+.historia__badge {
+  position: absolute;
+  bottom: var(--space-md);
+  left: var(--space-md);
+  background: rgba(14, 27, 46, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--color-white);
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(200, 151, 26, 0.3);
+  box-shadow: var(--shadow-md);
+}
+
+.historia__badge svg {
+  color: var(--color-yellow);
+  flex-shrink: 0;
 }
 
 .eyebrow--yellow {
