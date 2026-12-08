@@ -546,3 +546,26 @@ class AutorizacionPin(Base):
     autorizado_por_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     pedido_id = Column(Integer, ForeignKey("pedidos.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)
+
+
+class KdsDevice(Base):
+    """Credencial de larga duración para una pantalla KDS (TV de cocina).
+
+    Separada del JWT de usuario: el token se emite una vez desde /admin y vive
+    en el localStorage del navegador de la TV indefinidamente, sin forzar
+    re-login diario. Scope de solo lectura, atado a una sucursal — nunca
+    hereda permisos de escritura de un usuario.
+    """
+
+    __tablename__ = "kds_devices"
+
+    id = Column(Integer, primary_key=True, index=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
+    nombre = Column(String(100), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    creado_por_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    creado_en = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)
+    ultimo_uso_en = Column(DateTime(timezone=True), nullable=True)
+    revocado_en = Column(DateTime(timezone=True), nullable=True)
+
+    sucursal = relationship("Sucursal")

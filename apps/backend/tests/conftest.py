@@ -24,7 +24,9 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.auth import (  # noqa: E402
+    KdsAuthContext,
     get_current_active_user,
+    get_kds_auth_context,
     get_optional_current_user,
     get_password_hash,
 )
@@ -171,11 +173,14 @@ def client(db_engine, db_session, seed, monkeypatch):
 
 @pytest.fixture()
 def auth_client(client, seed):
-    """Cliente donde get_optional_current_user también resuelve al usuario
-    seed — ejercita el path autenticado de GET /pedidos (no el KDS público)."""
+    """Cliente donde get_optional_current_user y get_kds_auth_context también
+    resuelven al usuario seed — ejercita el path autenticado de GET /pedidos
+    (no el KDS público ni el de device token)."""
     app.dependency_overrides[get_optional_current_user] = lambda: seed["usuario"]
+    app.dependency_overrides[get_kds_auth_context] = lambda: KdsAuthContext(usuario=seed["usuario"])
     yield client
     app.dependency_overrides.pop(get_optional_current_user, None)
+    app.dependency_overrides.pop(get_kds_auth_context, None)
 
 
 @pytest.fixture()
