@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
@@ -72,7 +71,9 @@ async def get_identity_from_token(token: str, client_type: str, db: Session) -> 
         device = _resolve_kds_device(token, db)
         if device is None:
             raise HTTPException(status_code=401, detail="Device token inválido o revocado")
-        return WsIdentity(user_id=-device.id, user_role="kds_device", sucursal_id=device.sucursal_id)
+        return WsIdentity(
+            user_id=-device.id, user_role="kds_device", sucursal_id=device.sucursal_id
+        )
 
     user = await get_user_from_token(token, db)
     return WsIdentity(user_id=user.id, user_role=user.rol, sucursal_id=user.sucursal_id)

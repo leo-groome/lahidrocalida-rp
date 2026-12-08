@@ -1,10 +1,12 @@
 """Device token del KDS: emisión desde /admin, scope por sucursal, revocación."""
 
-from app.models import KdsDevice, Pedido, Sucursal
+from app.models import Pedido, Sucursal
 
 
 def test_crear_dispositivo_devuelve_token_una_vez(admin_client, seed):
-    r = admin_client.post("/admin/kds-devices", json={"nombre": "TV Centro", "sucursal_id": seed["sucursal"].id})
+    r = admin_client.post(
+        "/admin/kds-devices", json={"nombre": "TV Centro", "sucursal_id": seed["sucursal"].id}
+    )
     assert r.status_code == 200
     data = r.json()
     assert data["token"].startswith("kdsdev_")
@@ -44,14 +46,19 @@ def test_token_de_dispositivo_filtra_por_sucursal(admin_client, client, db_sessi
     assert all(p["sucursal_id"] == seed["sucursal"].id for p in data)
 
 
-def test_dispositivo_revocado_cae_al_modo_legado_sin_filtro(admin_client, client, db_session, seed):
+def test_dispositivo_revocado_recibe_401_no_modo_legado_sin_filtro(
+    admin_client, client, db_session, seed
+):
+    """Un token revocado debe perder acceso, no ganarlo. Si cayera al modo
+    público legado (sin filtro de sucursal) vería MÁS datos que cuando era
+    válido — justo lo contrario de revocar."""
     device = admin_client.post(
         "/admin/kds-devices", json={"nombre": "TV Centro", "sucursal_id": seed["sucursal"].id}
     ).json()
     admin_client.post(f"/admin/kds-devices/{device['id']}/revocar")
 
     r = client.get("/pedidos", headers={"Authorization": f"Bearer {device['token']}"})
-    assert r.status_code == 200  # token revocado == sin credenciales, no 401 (no rompe el KDS legado)
+    assert r.status_code == 401
 
 
 def test_regenerar_invalida_el_token_anterior(admin_client, client, seed):
@@ -64,12 +71,19 @@ def test_regenerar_invalida_el_token_anterior(admin_client, client, seed):
     assert nuevo["token"] != viejo_token
 
     r_viejo = client.get("/pedidos", headers={"Authorization": f"Bearer {viejo_token}"})
-    assert r_viejo.status_code == 200
+    assert r_viejo.status_code == 401
     r_nuevo = client.get("/pedidos", headers={"Authorization": f"Bearer {nuevo['token']}"})
     assert r_nuevo.status_code == 200
 
 
+def test_jwt_de_usuario_invalido_recibe_401_no_modo_legado(client):
+    r = client.get("/pedidos", headers={"Authorization": "Bearer esto-no-es-un-jwt-valido"})
+    assert r.status_code == 401
+
+
 def test_crear_dispositivo_requiere_admin(como_rol, seed):
     c = como_rol("cocina")
-    r = c.post("/admin/kds-devices", json={"nombre": "TV Centro", "sucursal_id": seed["sucursal"].id})
+    r = c.post(
+        "/admin/kds-devices", json={"nombre": "TV Centro", "sucursal_id": seed["sucursal"].id}
+    )
     assert r.status_code == 403

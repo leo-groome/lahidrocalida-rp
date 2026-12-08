@@ -36,7 +36,9 @@ def create_kds_device(
     db.add(device)
     db.commit()
     db.refresh(device)
-    return KdsDeviceCreateResponse(**KdsDeviceResponse.model_validate(device).model_dump(), token=raw_token)
+    return KdsDeviceCreateResponse(
+        **KdsDeviceResponse.model_validate(device).model_dump(), token=raw_token
+    )
 
 
 @router.post("/{device_id}/revocar", response_model=KdsDeviceResponse)
@@ -71,4 +73,6 @@ def regenerar_kds_device_token(
     device.revocado_en = None
     db.commit()
     db.refresh(device)
-    return KdsDeviceCreateResponse(**KdsDeviceResponse.model_validate(device).model_dump(), token=raw_token)
+    return KdsDeviceCreateResponse(
+        **KdsDeviceResponse.model_validate(device).model_dump(), token=raw_token
+    )

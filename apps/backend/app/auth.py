@@ -200,7 +200,9 @@ def hash_kds_device_token(raw_token: str) -> str:
 
 def _resolve_kds_device(token: str, db: Session) -> _Optional[KdsDevice]:
     """Resuelve un token de dispositivo KDS vigente, o None si es inválido/revocado."""
-    device = db.query(KdsDevice).filter(KdsDevice.token_hash == hash_kds_device_token(token)).first()
+    device = (
+        db.query(KdsDevice).filter(KdsDevice.token_hash == hash_kds_device_token(token)).first()
+    )
     if device is None or device.revocado_en is not None:
         return None
 
@@ -217,13 +219,19 @@ def _resolve_kds_device(token: str, db: Session) -> _Optional[KdsDevice]:
 class KdsAuthContext:
     """Identidad resuelta para un cliente del KDS: usuario humano o dispositivo.
 
-    Ninguno de los dos, ambos None, significa modo público legado (sin
-    filtro de sucursal) — se mantiene por compatibilidad mientras no todas
-    las pantallas migran a device token.
+    Ninguno de los dos, sin `credenciales_invalidas`, significa modo público
+    legado (sin filtro de sucursal) — se mantiene por compatibilidad mientras
+    no todas las pantallas migran a device token. Pero si SÍ se mandó un
+    Authorization header y no resolvió a nada (token revocado/inválido), eso
+    nunca debe degradar a "como si no hubiera credenciales": un token muerto
+    terminaría viendo MÁS datos (todas las sucursales) que uno válido
+    (una sola). `credenciales_invalidas` distingue ambos casos para que el
+    endpoint rechace con 401 en vez de caer al modo público.
     """
 
     usuario: _Optional[Usuario] = None
     device: _Optional[KdsDevice] = None
+    credenciales_invalidas: bool = False
 
     @property
     def sucursal_id(self) -> _Optional[int]:
@@ -244,10 +252,15 @@ def get_kds_auth_context(
 
     token = credentials.credentials
     if token.startswith(KDS_DEVICE_TOKEN_PREFIX):
-        return KdsAuthContext(device=_resolve_kds_device(token, db))
+        device = _resolve_kds_device(token, db)
+        if device is None:
+            return KdsAuthContext(credenciales_invalidas=True)
+        return KdsAuthContext(device=device)
 
     user = _resolve_user_from_token(token, db)
-    return KdsAuthContext(usuario=user if user and user.activo else None)
+    if user is None or not user.activo:
+        return KdsAuthContext(credenciales_invalidas=True)
+    return KdsAuthContext(usuario=user)
 
 
 def get_current_active_user(current_user: Usuario = Depends(get_current_user)) -> Usuario:

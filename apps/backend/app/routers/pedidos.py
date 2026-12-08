@@ -375,7 +375,13 @@ def list_pedidos(
     - Sin auth (legado, sin migrar a device token): pedidos activos de TODAS
       las sucursales — se mantiene solo por compatibilidad, no usar en KDS nuevos.
     - Con auth de usuario: filtra por turno activo o turno_id explícito.
+    - Credenciales presentes pero inválidas/revocadas: 401. Nunca degradar al
+      modo legado — eso le daría a un token muerto MÁS acceso (todas las
+      sucursales) que a uno vigente (una sola).
     """
+    if kds_ctx.credenciales_invalidas:
+        raise HTTPException(status_code=401, detail="Credenciales inválidas o revocadas")
+
     current_user = kds_ctx.usuario
     ESTADOS_VALIDOS = [
         "pendiente",
