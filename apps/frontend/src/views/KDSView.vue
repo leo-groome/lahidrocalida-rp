@@ -4,6 +4,7 @@ import { parseSafeDate } from '@/utils/dateUtils'
 import { useAuthStore } from '../stores/auth'
 import { usePedidosStore } from '../stores/pedidos'
 import { websocketService } from '@/services/websocket'
+import { captureKdsDeviceTokenFromUrl } from '@/services/kdsDevice'
 import { useRouter } from 'vue-router'
 import {
   Clock,
@@ -153,6 +154,7 @@ function ordenarArticulosPorEstado(articulos: any[]) {
 
 onMounted(async () => {
   try {
+    captureKdsDeviceTokenFromUrl()
     await pedidosStore.loadInitialData()
     await pedidosStore.initWebSocket('kds')
 

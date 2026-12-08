@@ -1,5 +1,6 @@
 import { ref, reactive } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import { getKdsDeviceToken } from '@/services/kdsDevice'
 import type { PedidoResponse } from '@/types'
 
 export interface WebSocketMessage {
@@ -54,8 +55,13 @@ export class WebSocketService {
    */
   async connect(clientType: 'kds' | 'caja' | 'mesero'): Promise<boolean> {
     const authStore = useAuthStore()
+    // El KDS en TV no tiene sesión de usuario: se autentica con su device
+    // token de larga duración. Solo válido para el canal "kds" (lo valida
+    // también el server; aquí solo evita intentar un canal sin sentido).
+    const deviceToken = clientType === 'kds' ? getKdsDeviceToken() : null
+    const authToken = authStore.token || deviceToken
 
-    if (!authStore.isAuthenticated || !authStore.token) {
+    if (!authToken) {
       this.lastError.value = 'No hay token de autenticación'
       console.error('WebSocket: No hay token de autenticación')
       return false
@@ -90,7 +96,6 @@ export class WebSocketService {
     // plano en los access logs del proxy. Se manda como primer frame (ver
     // handleOpen -> sendAuth).
     const wsUrl = `${import.meta.env.VITE_WS_URL || 'ws://localhost:8000'}/ws/${clientType}`
-    const authToken = authStore.token
 
     try {
       this.connectionStatus.value = 'connecting'

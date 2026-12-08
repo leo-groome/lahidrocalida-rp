@@ -17,6 +17,7 @@ from app.routers import (
     auth,
     gasto_adjuntos,
     gastos,
+    kds_devices,
     nomina,
     pedidos,
     products,
@@ -88,6 +89,7 @@ app.include_router(admin.router)
 app.include_router(propinas.router)
 app.include_router(reportes.router)
 app.include_router(turnos.router)
+app.include_router(kds_devices.router)
 app.include_router(websocket_routes.router)
 
 

@@ -11,7 +11,13 @@ from sqlalchemy import cast, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.auth import get_current_active_user, get_optional_current_user, verificar_pin_admin
+from app.auth import (
+    KdsAuthContext,
+    get_current_active_user,
+    get_kds_auth_context,
+    get_optional_current_user,
+    verificar_pin_admin,
+)
 from app.db.session import get_db
 from app.deps import require_roles
 from app.domain.estados import TIPO_ORDEN_UBER, EstadoPedido, transicion_permitida
@@ -361,13 +367,22 @@ def list_pedidos(
     estado: Optional[str] = None,
     turno_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: Optional[Usuario] = Depends(get_optional_current_user),
+    kds_ctx: KdsAuthContext = Depends(get_kds_auth_context),
 ):
     """
     Listar pedidos.
-    - Sin auth (KDS): devuelve pedidos activos (no pagados/cancelados) sin filtro de fecha.
-    - Con auth: filtra por turno activo o turno_id explícito.
+    - Token de dispositivo KDS: pedidos activos de su sucursal, sin filtro de fecha.
+    - Sin auth (legado, sin migrar a device token): pedidos activos de TODAS
+      las sucursales — se mantiene solo por compatibilidad, no usar en KDS nuevos.
+    - Con auth de usuario: filtra por turno activo o turno_id explícito.
+    - Credenciales presentes pero inválidas/revocadas: 401. Nunca degradar al
+      modo legado — eso le daría a un token muerto MÁS acceso (todas las
+      sucursales) que a uno vigente (una sola).
     """
+    if kds_ctx.credenciales_invalidas:
+        raise HTTPException(status_code=401, detail="Credenciales inválidas o revocadas")
+
+    current_user = kds_ctx.usuario
     ESTADOS_VALIDOS = [
         "pendiente",
         "preparando",
@@ -387,9 +402,11 @@ def list_pedidos(
         )
 
     if current_user is None:
-        # Modo KDS público — pedidos activos sin filtro de fecha ni sucursal
+        # Modo KDS (dispositivo o legado sin token) — pedidos activos sin filtro de fecha
         estados_kds = ["pendiente", "preparando", "listo", "entregado", "cuenta_solicitada"]
         query = _query_pedidos_eager(db)
+        if kds_ctx.device is not None:
+            query = query.filter(Pedido.sucursal_id == kds_ctx.device.sucursal_id)
         if estado and estado in estados_kds:
             query = query.filter(Pedido.estado == estado)
         else:

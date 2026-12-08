@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { isTokenExpired } from '../utils/jwt'
+import { getKdsDeviceToken } from '../services/kdsDevice'
 
 const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -22,6 +23,14 @@ api.interceptors.request.use(async (config) => {
       return Promise.reject(new axios.CanceledError('Sesión expirada'))
     }
     config.headers.Authorization = `Bearer ${token}`
+    return config
+  }
+
+  // Sin sesión de usuario: la TV del KDS no inicia sesión, se identifica con
+  // su propio token de dispositivo (opaco, no es JWT — no aplica isTokenExpired).
+  const deviceToken = getKdsDeviceToken()
+  if (deviceToken) {
+    config.headers.Authorization = `Bearer ${deviceToken}`
   }
   return config
 })

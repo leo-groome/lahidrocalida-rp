@@ -1,4 +1,7 @@
+import hashlib
 import logging
+import secrets
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 from typing import Optional as _Optional
@@ -17,7 +20,7 @@ from app.core.rate_limit import (
     register_pin_failure,
 )
 from app.db.session import get_db
-from app.models import Usuario
+from app.models import KdsDevice, Usuario
 from app.services.jornada import reconciliar_jornada
 from app.utils.timezone import get_mexico_now, jornada_de, to_mexico_aware
 
@@ -169,6 +172,95 @@ def get_optional_current_user(
         return None
     user = _resolve_user_from_token(credentials.credentials, db)
     return user if user and user.activo else None
+
+
+# Prefijo que distingue un token de dispositivo KDS de un JWT de usuario en el
+# mismo header Authorization — evita un segundo header solo para esto.
+KDS_DEVICE_TOKEN_PREFIX = "kdsdev_"
+
+# Margen para no escribir ultimo_uso_en en cada poll de 5s del KDS: una TV
+# genera decenas de requests por minuto y no hace falta esa resolución.
+_KDS_DEVICE_LAST_SEEN_THROTTLE = timedelta(seconds=60)
+
+
+def generate_kds_device_token() -> tuple[str, str]:
+    """Genera (token_en_claro, hash) para un nuevo dispositivo KDS.
+
+    El token en claro se devuelve una sola vez al crear el dispositivo; solo
+    el hash se persiste (mismo patrón que una API key, no un JWT: no expira
+    por sí mismo, vive hasta que se revoca manualmente).
+    """
+    raw = KDS_DEVICE_TOKEN_PREFIX + secrets.token_urlsafe(32)
+    return raw, hash_kds_device_token(raw)
+
+
+def hash_kds_device_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _resolve_kds_device(token: str, db: Session) -> _Optional[KdsDevice]:
+    """Resuelve un token de dispositivo KDS vigente, o None si es inválido/revocado."""
+    device = (
+        db.query(KdsDevice).filter(KdsDevice.token_hash == hash_kds_device_token(token)).first()
+    )
+    if device is None or device.revocado_en is not None:
+        return None
+
+    now = get_mexico_now()
+    last_seen = device.ultimo_uso_en
+    if last_seen is None or (now - to_mexico_aware(last_seen)) > _KDS_DEVICE_LAST_SEEN_THROTTLE:
+        device.ultimo_uso_en = now
+        db.commit()
+
+    return device
+
+
+@dataclass
+class KdsAuthContext:
+    """Identidad resuelta para un cliente del KDS: usuario humano o dispositivo.
+
+    Ninguno de los dos, sin `credenciales_invalidas`, significa modo público
+    legado (sin filtro de sucursal) — se mantiene por compatibilidad mientras
+    no todas las pantallas migran a device token. Pero si SÍ se mandó un
+    Authorization header y no resolvió a nada (token revocado/inválido), eso
+    nunca debe degradar a "como si no hubiera credenciales": un token muerto
+    terminaría viendo MÁS datos (todas las sucursales) que uno válido
+    (una sola). `credenciales_invalidas` distingue ambos casos para que el
+    endpoint rechace con 401 en vez de caer al modo público.
+    """
+
+    usuario: _Optional[Usuario] = None
+    device: _Optional[KdsDevice] = None
+    credenciales_invalidas: bool = False
+
+    @property
+    def sucursal_id(self) -> _Optional[int]:
+        if self.usuario is not None:
+            return self.usuario.sucursal_id
+        if self.device is not None:
+            return self.device.sucursal_id
+        return None
+
+
+def get_kds_auth_context(
+    credentials: _Optional[HTTPAuthorizationCredentials] = Depends(security_optional),
+    db: Session = Depends(get_db),
+) -> KdsAuthContext:
+    """Identidad del KDS: JWT de usuario, token de dispositivo, o ninguno."""
+    if credentials is None:
+        return KdsAuthContext()
+
+    token = credentials.credentials
+    if token.startswith(KDS_DEVICE_TOKEN_PREFIX):
+        device = _resolve_kds_device(token, db)
+        if device is None:
+            return KdsAuthContext(credenciales_invalidas=True)
+        return KdsAuthContext(device=device)
+
+    user = _resolve_user_from_token(token, db)
+    if user is None or not user.activo:
+        return KdsAuthContext(credenciales_invalidas=True)
+    return KdsAuthContext(usuario=user)
 
 
 def get_current_active_user(current_user: Usuario = Depends(get_current_user)) -> Usuario:

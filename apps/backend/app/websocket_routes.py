@@ -1,11 +1,13 @@
 import asyncio
 import json
 import logging
+from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
+from app.auth import KDS_DEVICE_TOKEN_PREFIX, _resolve_kds_device
 from app.core.config import settings
 from app.db.session import get_db
 from app.deps import require_roles
@@ -20,6 +22,13 @@ router = APIRouter()
 # Segundos que el server espera el mensaje `{"type": "auth", ...}` tras aceptar
 # el handshake. Corto: una conexión sin autenticar consume un slot del server.
 AUTH_TIMEOUT_SECONDS = 10
+
+
+@dataclass
+class WsIdentity:
+    user_id: int
+    user_role: str
+    sucursal_id: int
 
 
 async def get_user_from_token(token: str, db: Session) -> Usuario:
@@ -46,6 +55,28 @@ async def get_user_from_token(token: str, db: Session) -> Usuario:
     except Exception as e:
         logger.error(f"Error validating WebSocket token: {e}")
         raise HTTPException(status_code=401, detail="Invalid authentication")
+
+
+async def get_identity_from_token(token: str, client_type: str, db: Session) -> WsIdentity:
+    """Resuelve JWT de usuario o token de dispositivo KDS según el prefijo.
+
+    Un token de dispositivo solo es válido para `client_type == "kds"` — no
+    tiene permisos de escritura, así que no aplica a `/ws/caja` ni `/ws/mesero`.
+    user_id negativo (-device.id) evita colisión con ids reales de usuario en
+    los logs/stats del manager; no se usa como FK en ningún lado.
+    """
+    if token.startswith(KDS_DEVICE_TOKEN_PREFIX):
+        if client_type != "kds":
+            raise HTTPException(status_code=401, detail="Device token no válido para este canal")
+        device = _resolve_kds_device(token, db)
+        if device is None:
+            raise HTTPException(status_code=401, detail="Device token inválido o revocado")
+        return WsIdentity(
+            user_id=-device.id, user_role="kds_device", sucursal_id=device.sucursal_id
+        )
+
+    user = await get_user_from_token(token, db)
+    return WsIdentity(user_id=user.id, user_role=user.rol, sucursal_id=user.sucursal_id)
 
 
 async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
@@ -114,16 +145,16 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
 
         token = await _receive_auth_token(websocket)
 
-        # Autenticar usuario
-        user = await get_user_from_token(token, db)
+        # Autenticar usuario o dispositivo KDS
+        identity = await get_identity_from_token(token, client_type, db)
 
         # Intentar conectar al WebSocket
         connection_success = await websocket_manager.connect(
             websocket=websocket,
             client_type=client_type,
-            user_id=user.id,
-            user_role=user.rol,
-            sucursal_id=user.sucursal_id,
+            user_id=identity.user_id,
+            user_role=identity.user_role,
+            sucursal_id=identity.sucursal_id,
         )
 
         if not connection_success:
@@ -158,7 +189,7 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
                     continue
 
         except WebSocketDisconnect:
-            logger.info(f"Client disconnected: user={user.id}, type={client_type}")
+            logger.info(f"Client disconnected: user={identity.user_id}, type={client_type}")
 
         except Exception as e:
             logger.error(f"Unexpected error in WebSocket connection: {e}")

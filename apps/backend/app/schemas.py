@@ -698,3 +698,27 @@ class PeriodoNominaResponse(BaseModel):
     # Empleados activos sin reglas de pago: no entran al cálculo.
     sin_configurar: List[str]
     lineas: List[LineaNominaResponse]
+
+
+# ===== SCHEMAS PARA DISPOSITIVOS KDS =====
+class KdsDeviceCreate(BaseModel):
+    nombre: str
+    sucursal_id: int
+
+
+class KdsDeviceResponse(BaseModel):
+    id: int
+    nombre: str
+    sucursal_id: int
+    creado_en: datetime
+    ultimo_uso_en: Optional[datetime] = None
+    revocado_en: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class KdsDeviceCreateResponse(KdsDeviceResponse):
+    # El token en claro solo se devuelve aquí, una vez — no se puede
+    # recuperar después (solo se guarda el hash).
+    token: str

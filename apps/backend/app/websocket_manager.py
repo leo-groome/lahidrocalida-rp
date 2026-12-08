@@ -48,6 +48,9 @@ class WebSocketManager:
             "cajero": ["caja"],
             "mesero": ["mesero"],
             "administrador": ["kds", "caja", "mesero", "admin"],
+            # Dispositivo KDS autenticado con token de larga duración (no un
+            # usuario): solo lectura, solo grupo kds.
+            "kds_device": ["kds"],
         }
 
     def _get_allowed_groups(self, user_role: str) -> List[str]:
