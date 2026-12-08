@@ -97,3 +97,6 @@ El frontend usa Vitest: `pnpm --filter frontend test`. El typecheck se ejecuta p
 ## Deploy
 
 Frontend en Vercel (push a `main`). Backend en Railway vía Docker. DB en Neon.
+
+
+Test
