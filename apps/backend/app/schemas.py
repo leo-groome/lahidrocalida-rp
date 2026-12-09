@@ -569,6 +569,9 @@ class EmpleadoPagoUpdate(BaseModel):
         default=Decimal("8"), gt=0, le=16, max_digits=4, decimal_places=2
     )
 
+    base_semanal: Optional[Decimal] = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    base_diaria: Optional[Decimal] = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+
 
 class EmpleadoPagoResponse(EmpleadoPagoUpdate):
     class Config:
@@ -642,6 +645,8 @@ class DiaNomina(BaseModel):
     # Solo en la entrada abierta de hoy: horas si trabaja hasta las 23:59 (no se paga así).
     horas_proyectadas: Optional[Decimal] = None
     cierre_por_nomina: bool = False
+    fuera_horario: bool = False
+    pagada: bool = False
 
 
 class DesgloseJornadaNomina(BaseModel):
@@ -681,6 +686,10 @@ class LineaNominaResponse(BaseModel):
     # Con la entrada abierta de hoy proyectada hasta las 23:59; None si no hay ninguna.
     horas_proyectadas: Optional[Decimal] = None
     total_proyectado: Optional[Decimal] = None
+    base_semanal_calculada: Optional[Decimal] = None
+    base_diaria_calculada: Optional[Decimal] = None
+    retraso_residual: Optional[Decimal] = None
+    descuento_retraso: Optional[Decimal] = None
     tarifa_hora: Optional[Decimal] = None
     tarifa_hora_extra: Optional[Decimal] = None
     horas_jornada: Optional[Decimal] = None

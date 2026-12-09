@@ -338,6 +338,9 @@ class EmpleadoPago(Base):
     # Horas por día a partir de las cuales cada hora cuenta como extra.
     horas_jornada = Column(DECIMAL(4, 2), nullable=False, server_default="8")
 
+    base_semanal = Column(DECIMAL(10, 2), nullable=True)
+    base_diaria = Column(DECIMAL(10, 2), nullable=True)
+
     usuario = relationship("Usuario")
 
 
@@ -409,12 +412,36 @@ class NominaLinea(Base):
     gasto_id = Column(Integer, ForeignKey("gastos.id", ondelete="SET NULL"))
     # El admin corrigió horas a mano: recalcular desde asistencia no las pisa.
     horas_ajustadas = Column(Boolean, nullable=False, default=False, server_default="false")
+    revision_nomina = Column(Text, nullable=True)
+    retraso_residual = Column(DECIMAL(5, 2), nullable=True)
+    descuento_retraso = Column(DECIMAL(10, 2), nullable=True)
+    base_semanal_calculada = Column(DECIMAL(10, 2), nullable=True)
+    base_diaria_calculada = Column(DECIMAL(10, 2), nullable=True)
     tarifa_hora_pagada = Column(DECIMAL(10, 2), nullable=True)
     tarifa_extra_pagada = Column(DECIMAL(10, 2), nullable=True)
     jornada_pagada = Column(DECIMAL(5, 2), nullable=True)
 
     periodo = relationship("NominaPeriodo", back_populates="lineas")
     usuario = relationship("Usuario")
+
+
+class NominaJornadaPagada(Base):
+    """Vincula cada jornada liquidada a su gasto; impide pagarla dos veces."""
+
+    __tablename__ = "nomina_jornadas_pagadas"
+    __table_args__ = (UniqueConstraint("usuario_id", "fecha", name="uq_nomina_jornada_pagada"),)
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
+    periodo_id = Column(Integer, ForeignKey("nomina_periodos.id"), nullable=False, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    registro_id = Column(
+        Integer,
+        ForeignKey("registros_asistencia.id", ondelete="RESTRICT"),
+        nullable=False,
+        unique=True,
+    )
+    fecha = Column(Date, nullable=False)
+    gasto_id = Column(Integer, ForeignKey("gastos.id", ondelete="RESTRICT"), nullable=False)
 
 
 class NominaDetalle(Base):

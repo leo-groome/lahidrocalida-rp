@@ -18,6 +18,7 @@ from app.models import (
     Gasto,
     HorarioEmpleado,
     NominaDetalle,
+    NominaJornadaPagada,
     NominaLinea,
     NominaPeriodo,
     RegistroAsistencia,
@@ -50,6 +51,7 @@ from app.services.nomina import (
     salida_para_nomina,
     total_linea,
 )
+from app.services.nomina_revision import calcular_balance_entradas, calcular_entrada
 from app.utils.timezone import (
     MEXICO_TZ,
     jornada_actual,
@@ -134,10 +136,15 @@ def set_pago(
 ):
     _empleado(db, usuario_id, current_user.sucursal_id)
     pago = db.query(EmpleadoPago).filter(EmpleadoPago.usuario_id == usuario_id).first()
+    valores = data.model_dump(exclude_unset=True)
+    base_semanal = valores.get("base_semanal", pago.base_semanal if pago else None)
+    base_diaria = valores.get("base_diaria", pago.base_diaria if pago else None)
+    if base_semanal is not None and base_diaria is not None:
+        raise HTTPException(status_code=422, detail="Selecciona una sola base de pago")
     if pago is None:
         pago = EmpleadoPago(usuario_id=usuario_id, sucursal_id=current_user.sucursal_id)
         db.add(pago)
-    for campo, valor in data.model_dump().items():
+    for campo, valor in valores.items():
         setattr(pago, campo, valor)
     db.commit()
     db.refresh(pago)
@@ -247,6 +254,13 @@ def _recalcular(db: Session, periodo: NominaPeriodo, forzar: bool = False) -> No
     empleados = [u for u in _empleados_activos(db, sucursal_id) if u.id in pagos]
     ids = [u.id for u in empleados]
     desde, hasta = rango_jornadas(periodo.fecha_inicio, periodo.fecha_fin)
+    pagadas = {
+        (p.usuario_id, p.fecha): p.registro_id
+        for p in db.query(NominaJornadaPagada).filter(
+            NominaJornadaPagada.periodo_id == periodo.id,
+            NominaJornadaPagada.sucursal_id == sucursal_id,
+        )
+    }
     registros: dict[int, list[tuple]] = {}
     for uid, entrada, salida, cierre_nomina in db.query(
         RegistroAsistencia.usuario_id,
@@ -260,10 +274,24 @@ def _recalcular(db: Session, periodo: NominaPeriodo, forzar: bool = False) -> No
         RegistroAsistencia.fecha_entrada >= desde,
         RegistroAsistencia.fecha_entrada < hasta,
     ):
-        registros.setdefault(uid, []).append(
-            (entrada, salida_para_nomina(salida, cierre_nomina is not None))
-        )
+        if (uid, jornada_de(to_mexico_aware(entrada))) not in pagadas:
+            registros.setdefault(uid, []).append(
+                (entrada, salida_para_nomina(salida, cierre_nomina is not None))
+            )
     dias_horario = _dias_horario(db, ids)
+    horarios = {
+        (h.usuario_id, h.dia_semana): h
+        for h in db.query(HorarioEmpleado).filter(
+            HorarioEmpleado.sucursal_id == sucursal_id, HorarioEmpleado.usuario_id.in_(ids)
+        )
+    }
+    todos_registros: dict[int, list[RegistroAsistencia]] = {}
+    for reg in db.query(RegistroAsistencia).filter(
+        RegistroAsistencia.usuario_id.in_(ids),
+        RegistroAsistencia.fecha_entrada >= desde,
+        RegistroAsistencia.fecha_entrada < hasta,
+    ):
+        todos_registros.setdefault(reg.usuario_id, []).append(reg)
     existentes = {ln.usuario_id: ln for ln in periodo.lineas}
     for u in empleados:
         linea = existentes.get(u.id)
@@ -278,12 +306,110 @@ def _recalcular(db: Session, periodo: NominaPeriodo, forzar: bool = False) -> No
             periodo.lineas.append(linea)
         if forzar:
             linea.horas_ajustadas = False
-        if not linea.horas_ajustadas:
+        if (
+            not linea.horas_ajustadas
+            or pagos[u.id].base_semanal is not None
+            or pagos[u.id].base_diaria is not None
+        ):
             linea.horas_trabajadas, linea.horas_extra = horas, extra
         linea.dias_esperados = len(dias_horario.get(u.id, ()))
         linea.dias_trabajados = dias
         linea.faltas = faltas(dias, linea.dias_esperados)
-        _aplicar_montos(linea, reglas)
+        pago = pagos[u.id]
+        if pago.base_diaria is None and any(uid == u.id for uid, _ in pagadas):
+            linea.revision_nomina = "Hay jornadas pagadas con tarifa diaria; restaura esa modalidad para liquidar la semana"
+            linea.total = Decimal(0)
+            continue
+        if pago.base_semanal is not None or pago.base_diaria is not None:
+            entradas = []
+            dias_validos = set()
+            problemas = []
+            vistos = set()
+            for reg in todos_registros.get(u.id, []):
+                real = to_mexico_aware(reg.fecha_entrada)
+                dia = jornada_de(real)
+                horario = horarios.get((u.id, dia.weekday()))
+                if (u.id, dia) in pagadas:
+                    if pagadas[(u.id, dia)] != reg.id:
+                        problemas.append(
+                            "Hay otra checada en una jornada ya pagada; requiere revisión"
+                        )
+                    continue
+                if pago.base_diaria is not None and dia > jornada_actual():
+                    problemas.append("La asistencia corresponde a una jornada futura")
+                    continue
+                if dia in vistos:
+                    problemas.append("Varias checadas en una jornada")
+                vistos.add(dia)
+                if horario is None and pago.base_diaria is None:
+                    problemas.append("Checada en día sin horario")
+                    continue
+                if reg.fecha_salida is None or reg.requiere_revision or reg.cierre_automatico:
+                    problemas.append("Asistencia incompleta o sin salida confirmada")
+                    continue
+                salida = to_mexico_aware(reg.fecha_salida)
+                if salida - real < timedelta(hours=1) or salida - real > timedelta(
+                    hours=MAX_HORAS_JORNADA
+                ):
+                    problemas.append("Duración de asistencia inválida")
+                    continue
+                if horario is None:
+                    dias_validos.add(dia)
+                    continue
+                fin = datetime.combine(dia, horario.hora_salida, tzinfo=MEXICO_TZ)
+                if horario.hora_salida <= horario.hora_entrada:
+                    fin += timedelta(days=1)
+                if salida > fin + timedelta(hours=1):
+                    problemas.append("Salida tardía requiere revisión")
+                prevista = datetime.combine(dia, horario.hora_entrada, tzinfo=MEXICO_TZ)
+                calculada = calcular_entrada(real, prevista)
+                if calculada.redondeada is None:
+                    problemas.append("Entrada en empate de redondeo pendiente")
+                else:
+                    entradas.append(calculada)
+                    dias_validos.add(dia)
+            esperados = {
+                periodo.fecha_inicio + timedelta(days=i)
+                for i in range(7)
+                if (periodo.fecha_inicio + timedelta(days=i)).weekday()
+                in dias_horario.get(u.id, set())
+            }
+            if pago.base_semanal is not None and (not esperados or not esperados.issubset(vistos)):
+                problemas.append("Días programados sin checada")
+            base = (
+                Decimal(pago.base_semanal)
+                if pago.base_semanal is not None
+                else Decimal(pago.base_diaria) * len(dias_validos)
+            )
+            balance = calcular_balance_entradas(
+                entradas, base, reglas.tarifa_hora, reglas.tarifa_hora_extra
+            )
+            linea.base_semanal_calculada = pago.base_semanal
+            linea.base_diaria_calculada = pago.base_diaria
+            if pago.base_diaria is not None:
+                linea.dias_trabajados = len(dias_validos)
+                linea.faltas = 0
+            linea.retraso_residual = balance.retraso_residual
+            linea.descuento_retraso = balance.descuento
+            linea.revision_nomina = "; ".join(dict.fromkeys(problemas)) or None
+            linea.horas_extra = balance.extras_netas
+            linea.horas_ajustadas = False
+            linea.base = base
+            linea.extra_monto = balance.importe_extras
+            linea.total = max(
+                Decimal(0),
+                linea.base
+                + linea.extra_monto
+                - balance.descuento
+                + Decimal(linea.bonos)
+                - Decimal(linea.descuentos),
+            )
+        else:
+            linea.base_semanal_calculada = linea.base_diaria_calculada = linea.retraso_residual = (
+                linea.descuento_retraso
+            ) = None
+            linea.revision_nomina = None
+            _aplicar_montos(linea, reglas)
     db.flush()
 
 
@@ -296,7 +422,9 @@ def _aplicar_montos(linea: NominaLinea, reglas: Reglas) -> None:
 def _bloqueo(ln: NominaLinea, ultimo: date, hoy: date, sin_salida: int) -> str | None:
     if ln.gasto_id is not None:
         return None
-    if hoy < ultimo:
+    if ln.revision_nomina:
+        return ln.revision_nomina
+    if ln.base_diaria_calculada is None and hoy < ultimo:
         return f"Se paga el {DIAS[ultimo.weekday()]} {ultimo:%d/%m}, su último día"
     if sin_salida:
         return f"Tiene {sin_salida} entrada(s) sin salida: pídele que checke salida o espera al cierre automático"
@@ -323,7 +451,13 @@ def _proyecciones(
     resultado: dict[int, tuple[Decimal, Decimal]] = {}
     for ln in lineas:
         pago = pagos.get(ln.usuario_id)
-        if ln.gasto_id is not None or pago is None or ln.usuario_id not in abiertas:
+        if (
+            ln.gasto_id is not None
+            or pago is None
+            or pago.base_semanal is not None
+            or pago.base_diaria is not None
+            or ln.usuario_id not in abiertas
+        ):
             continue
         reglas = _reglas(pago)
         d_horas, d_extra = proyeccion_abiertas(
@@ -370,6 +504,14 @@ def _respuesta(db: Session, periodo: NominaPeriodo) -> PeriodoNominaResponse:
     )
     sin_salida = _sin_salida_por_usuario(db, sucursal_id, periodo.fecha_inicio, periodo.fecha_fin)
     dias_por_usuario: dict[int, list[DiaNomina]] = {}
+    ids_pagados = {
+        p.registro_id
+        for p in db.query(NominaJornadaPagada).filter(
+            NominaJornadaPagada.periodo_id == periodo.id,
+            NominaJornadaPagada.sucursal_id == sucursal_id,
+        )
+    }
+    dias_horario = _dias_horario(db, ids)
     hoy = jornada_actual()
     cerrados: dict[int, list[tuple]] = {}
     abiertas_hoy: dict[int, list] = {}
@@ -420,9 +562,11 @@ def _respuesta(db: Session, periodo: NominaPeriodo) -> PeriodoNominaResponse:
                 abierta=reg.fecha_salida is None,
                 horas_proyectadas=proyectada,
                 cierre_por_nomina=reg.cierre_por_nomina_en is not None,
+                pagada=reg.id in ids_pagados,
+                fuera_horario=jornada_de(entrada).weekday()
+                not in dias_horario.get(reg.usuario_id, set()),
             )
         )
-    dias_horario = _dias_horario(db, ids)
     proyecciones = _proyecciones(db, periodo, lineas, cerrados, abiertas_hoy)
     desglose_por_usuario = {}
     for ln in lineas:
@@ -491,6 +635,10 @@ def _respuesta(db: Session, periodo: NominaPeriodo) -> PeriodoNominaResponse:
                 salidas_automaticas=automaticas.get(ln.usuario_id, 0),
                 horas_proyectadas=proyecciones.get(ln.usuario_id, (None, None))[0],
                 total_proyectado=proyecciones.get(ln.usuario_id, (None, None))[1],
+                base_semanal_calculada=ln.base_semanal_calculada,
+                base_diaria_calculada=ln.base_diaria_calculada,
+                retraso_residual=ln.retraso_residual,
+                descuento_retraso=ln.descuento_retraso,
                 tarifa_hora=ln.tarifa_hora_pagada
                 if ln.tarifa_hora_pagada is not None
                 else (
@@ -598,6 +746,12 @@ def editar_linea(
     if pago is None:
         raise HTTPException(status_code=409, detail="El empleado ya no tiene tarifas de pago")
     campos = data.model_fields_set
+    if (pago.base_semanal is not None or pago.base_diaria is not None) and (
+        {"horas_trabajadas", "horas_extra"} & campos
+    ):
+        raise HTTPException(
+            status_code=400, detail="Las horas se calculan desde las checadas en el esquema semanal"
+        )
     if "horas_trabajadas" in campos and data.horas_trabajadas is not None:
         linea.horas_trabajadas = data.horas_trabajadas
         linea.horas_ajustadas = True
@@ -621,7 +775,10 @@ def editar_linea(
     # Solo el efectivo puede salir de caja.
     if linea.metodo_pago != "efectivo":
         linea.sale_de_caja = False
-    _aplicar_montos(linea, _reglas(pago))
+    if pago.base_semanal is not None or pago.base_diaria is not None:
+        _recalcular(db, periodo)
+    else:
+        _aplicar_montos(linea, _reglas(pago))
     db.commit()
     db.refresh(periodo)
     return _respuesta(db, periodo)
@@ -689,8 +846,16 @@ async def pagar_periodo(
         )
         > 0
         and bloqueos[ln.usuario_id] is None
+        and (ln.base_diaria_calculada is None or ln.dias_trabajados > 0)
     ]
     if not a_pagar:
+        if data.usuario_ids and all(
+            Decimal(ln.total) <= 0
+            and bloqueos[ln.usuario_id] is None
+            and vista[ln.usuario_id].base_diaria_calculada is not None
+            for ln in elegidas
+        ):
+            return respuesta
         hay_bloqueados = any(Decimal(ln.total) > 0 and bloqueos[ln.usuario_id] for ln in elegidas)
         raise HTTPException(
             status_code=409 if hay_bloqueados else 400,
@@ -776,9 +941,51 @@ async def pagar_periodo(
         db.add(gasto)
         db.flush()
         for ln in lineas:
-            ln.gasto_id = gasto.id
-    # La semana se cierra cuando ya no queda nadie con dinero por pagar.
-    if all(ln.gasto_id is not None or Decimal(ln.total) <= 0 for ln in periodo.lineas):
+            if ln.base_diaria_calculada is None:
+                ln.gasto_id = gasto.id
+                continue
+            ya_pagadas = {
+                p.fecha
+                for p in db.query(NominaJornadaPagada).filter_by(
+                    sucursal_id=periodo.sucursal_id, periodo_id=periodo.id, usuario_id=ln.usuario_id
+                )
+            }
+            registros_dia = (
+                db.query(RegistroAsistencia)
+                .filter(
+                    RegistroAsistencia.usuario_id == ln.usuario_id,
+                    RegistroAsistencia.fecha_entrada >= desde,
+                    RegistroAsistencia.fecha_entrada < hasta,
+                    RegistroAsistencia.fecha_salida.isnot(None),
+                    RegistroAsistencia.requiere_revision.is_(False),
+                )
+                .with_for_update()
+                .all()
+            )
+            for reg in registros_dia:
+                fecha = jornada_de(to_mexico_aware(reg.fecha_entrada))
+                if fecha not in ya_pagadas:
+                    db.add(
+                        NominaJornadaPagada(
+                            sucursal_id=periodo.sucursal_id,
+                            periodo_id=periodo.id,
+                            usuario_id=ln.usuario_id,
+                            registro_id=reg.id,
+                            fecha=fecha,
+                            gasto_id=gasto.id,
+                        )
+                    )
+                    ya_pagadas.add(fecha)
+            ln.bonos = ln.descuentos = Decimal(0)
+            ln.notas = None
+    db.flush()
+    _recalcular(db, periodo)
+    # Las tarifas diarias permiten nuevos pagos mientras el periodo permanezca editable.
+    if (
+        jornada_actual() > periodo.fecha_fin
+        and all(ln.base_diaria_calculada is None for ln in periodo.lineas)
+        and all(ln.gasto_id is not None or Decimal(ln.total) <= 0 for ln in periodo.lineas)
+    ):
         periodo.estado = "pagada"
         periodo.pagado_en = get_local_datetime()
         periodo.pagado_por_id = admin.id

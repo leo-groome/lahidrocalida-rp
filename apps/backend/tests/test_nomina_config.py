@@ -72,3 +72,14 @@ def test_admin_no_entra_a_nomina(como_rol, seed, db_session):
     admin = como_rol("administrador")
     assert admin.put(f"/nomina/empleados/{jefe.id}/pago", json=PAGO).status_code == 404
     assert all(e["usuario_id"] != jefe.id for e in admin.get("/nomina/empleados").json())
+
+
+def test_configura_base_diaria_y_rechaza_dos_bases(como_rol, seed, db_session):
+    emp = _empleado(db_session, seed)
+    admin = como_rol("administrador")
+    url = f"/nomina/empleados/{emp.id}/pago"
+    r = admin.put(url, json={**PAGO, "base_diaria": 300})
+    assert r.status_code == 200 and r.json()["base_diaria"] == "300.00"
+    assert admin.put(url, json={**PAGO, "base_semanal": 2200}).status_code == 422
+    r = admin.put(url, json={**PAGO, "base_diaria": None, "base_semanal": 2200})
+    assert r.status_code == 200 and r.json()["base_diaria"] is None

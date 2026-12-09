@@ -66,6 +66,19 @@
               <input v-model.number="pago.tarifa_hora_extra" type="number" min="0.01" step="0.01" inputmode="decimal" :class="campo">
             </label>
           </div>
+          <fieldset class="space-y-2">
+            <legend :class="etiqueta">Tipo de base</legend>
+            <div class="flex gap-2">
+              <label v-for="opcion in tiposBase" :key="opcion.id" class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold cursor-pointer">
+                <input v-model="tipoBase" type="radio" name="tipo-base" :value="opcion.id"> {{ opcion.label }}
+              </label>
+            </div>
+            <label v-if="tipoBase !== 'hora'" class="block space-y-1.5">
+              <span :class="etiqueta">{{ tipoBase === 'diaria' ? 'Monto por día ($)' : 'Base semanal fija ($)' }}</span>
+              <input v-if="tipoBase === 'diaria'" v-model.number="pago.base_diaria" type="number" min="0.01" step="0.01" inputmode="decimal" :class="campo">
+              <input v-else v-model.number="pago.base_semanal" type="number" min="0.01" step="0.01" inputmode="decimal" :class="campo">
+            </label>
+          </fieldset>
           <label class="block space-y-1.5">
             <span :class="etiqueta">Cuenta como extra después de (horas por día)</span>
             <input v-model.number="pago.horas_jornada" type="number" min="1" max="16" step="0.5" inputmode="decimal" :class="campo">
@@ -142,11 +155,14 @@ const form = reactive({
   sucursal_id: props.usuario?.sucursal_id ?? 1,
   activo: props.usuario?.activo ?? true,
 })
-const pago = reactive<{ tarifa_hora: number | null; tarifa_hora_extra: number | null; horas_jornada: number }>({
-  tarifa_hora: null, tarifa_hora_extra: null, horas_jornada: 8,
+const pago = reactive<{ tarifa_hora: number | null; tarifa_hora_extra: number | null; horas_jornada: number; base_semanal: number | null; base_diaria: number | null }>({
+  tarifa_hora: null, tarifa_hora_extra: null, horas_jornada: 8, base_semanal: null, base_diaria: null,
 })
 const horario = reactive<Record<number, { trabaja: boolean; entrada: string; salida: string }>>({})
 for (const d of dias) horario[d.id] = { trabaja: false, entrada: '08:00', salida: '16:00' }
+
+const tipoBase = ref<'hora' | 'semanal' | 'diaria'>('hora')
+const tiposBase = [{ id: 'hora', label: 'Por hora' }, { id: 'semanal', label: 'Semanal' }, { id: 'diaria', label: 'Diaria' }] as const
 
 const tab = ref<'datos' | 'pago' | 'horario'>('datos')
 const guardando = ref(false)
@@ -193,7 +209,10 @@ async function cargarEmpleado() {
         tarifa_hora: Number(e.pago.tarifa_hora),
         tarifa_hora_extra: Number(e.pago.tarifa_hora_extra),
         horas_jornada: Number(e.pago.horas_jornada),
+        base_semanal: e.pago.base_semanal == null ? null : Number(e.pago.base_semanal),
+        base_diaria: e.pago.base_diaria == null ? null : Number(e.pago.base_diaria),
       })
+      tipoBase.value = pago.base_diaria != null ? 'diaria' : pago.base_semanal != null ? 'semanal' : 'hora'
     }
     for (const d of dias) {
       const h = e.horario.find((x: any) => x.dia_semana === d.id)
@@ -223,7 +242,17 @@ function guardar() {
       error.value = 'Indica el pago por hora y por hora extra, o deja los dos vacíos'
       return
     }
-    if (pago.tarifa_hora && pago.tarifa_hora_extra) pagoPayload = { ...pago }
+    if (tipoBase.value !== 'hora' && (!pago.tarifa_hora || !pago.tarifa_hora_extra)) {
+      tab.value = 'pago'
+      error.value = 'Indica las tarifas por hora y por hora extra'
+      return
+    }
+    if (tipoBase.value !== 'hora' && !(tipoBase.value === 'diaria' ? pago.base_diaria : pago.base_semanal)) {
+      tab.value = 'pago'
+      error.value = 'Indica el monto de la base seleccionada'
+      return
+    }
+    if (pago.tarifa_hora && pago.tarifa_hora_extra) pagoPayload = { ...pago, base_semanal: tipoBase.value === 'semanal' ? pago.base_semanal : null, base_diaria: tipoBase.value === 'diaria' ? pago.base_diaria : null }
     // Solo se manda el horario si se pudo cargar o si el admin marcó algo: así no se borra por accidente.
     const activos = dias.filter((d) => horario[d.id].trabaja)
     if (horarioCargado.value || activos.length) {

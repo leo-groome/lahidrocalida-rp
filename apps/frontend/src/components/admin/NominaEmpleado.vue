@@ -33,7 +33,7 @@
           </thead>
           <tbody class="divide-y divide-slate-50">
             <tr v-for="(d, i) in ln.dias" :key="i">
-              <td class="px-4 py-2 text-sm font-bold text-slate-700 capitalize">{{ dia(d.fecha) }}</td>
+              <td class="px-4 py-2 text-sm font-bold text-slate-700 capitalize">{{ dia(d.fecha) }} <span v-if="d.fuera_horario" class="block text-xs font-bold text-amber-700">Fuera de horario</span><span v-if="d.pagada" class="block text-xs font-bold text-emerald-700">Pagado</span></td>
               <td class="px-4 py-2 text-sm text-slate-600 font-medium">{{ hora(d.entrada) }}</td>
               <td class="px-4 py-2 text-sm text-slate-600 font-medium">
                 <template v-if="d.salida">{{ hora(d.salida) }}</template>
@@ -52,14 +52,18 @@
       </div>
 
       <div class="rounded-2xl border border-slate-200 p-4 text-sm space-y-2">
-        <h4 class="font-black">Desglose por jornada</h4>
-        <div v-for="d in desgloseDias" :key="d.fecha" class="flex flex-wrap justify-between gap-2 tabular-nums">
+        <h4 class="font-black">{{ baseFija ? 'Reglas de cálculo semanal' : 'Desglose por jornada' }}</h4>
+        <div v-for="d in (!baseFija ? desgloseDias : [])" :key="d.fecha" class="flex flex-wrap justify-between gap-2 tabular-nums">
           <span class="capitalize">{{ dia(d.fecha) }} <span v-if="d.proyectado" class="text-amber-700">(hasta 23:59, estimado)</span></span>
           <span>{{ n(d.horas) }} h · {{ n(d.normales) }} normales · {{ n(d.extra) }} extra</span>
         </div>
         <p class="text-slate-600">Jornada {{ n(ln.horas_jornada ?? 0) }} h · Normal {{ dinero(ln.tarifa_hora ?? 0) }}/h · Extra {{ dinero(ln.tarifa_hora_extra ?? 0) }}/h</p>
-        <p class="text-slate-500 text-xs">Extras en bloques completos de 15 minutos. Los ajustes manuales pueden diferir del desglose de checadas.</p>
+        <p v-if="!baseFija" class="text-slate-500 text-xs">Extras en bloques completos de 15 minutos. Los ajustes manuales pueden diferir del desglose de checadas.</p>
       </div>
+
+      <p v-if="ln.base_diaria_calculada != null && ln.dias.some(d => d.fuera_horario)" class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-800" role="status">
+        Los días fuera de horario cuentan con su tarifa diaria. Como no tienen hora programada, no se calculan retrasos ni extras por entrada; revisa y ajusta el pago si corresponde.
+      </p>
 
       <p v-if="ln.salidas_automaticas > 0" class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-800" role="alert">
         ⚠ {{ ln.salidas_automaticas }} salida(s) la cerró el sistema a las 00:30 porque no checó. Las horas pueden venir infladas: corrígelas abajo.
@@ -68,13 +72,14 @@
       <!-- Cálculo -->
       <div class="rounded-2xl bg-[#00126D]/5 border border-[#00126D]/10 p-4 space-y-1">
         <div class="flex items-baseline justify-between">
-          <span class="text-xs font-black text-slate-400 uppercase tracking-widest">{{ ln.pagada ? 'Pagado' : 'A pagar' }}</span>
+          <span class="text-xs font-black text-slate-400 uppercase tracking-widest">{{ ln.pagada ? 'Pagado' : ln.base_diaria_calculada != null ? 'Pendiente de pago' : 'A pagar' }}</span>
           <span class="text-3xl font-black text-slate-900 tabular-nums" data-testid="total-linea">{{ dinero(ln.total_proyectado ?? ln.total) }}</span>
         </div>
         <p class="text-xs font-bold text-slate-500 tabular-nums">
-          {{ n(ln.horas_trabajadas) }} h · {{ ln.dias_trabajados }} de {{ ln.dias_esperados }} días{{ ln.horas_proyectadas != null ? ' confirmados; turno abierto pendiente' : '' }}
+          {{ n(ln.horas_trabajadas) }} h · {{ ln.dias_trabajados }}{{ ln.base_diaria_calculada != null ? (ln.dias_trabajados === 1 ? ' día pendiente' : ' días pendientes') : ` de ${ln.dias_esperados} días` }}{{ ln.horas_proyectadas != null ? ' confirmados; turno abierto pendiente' : '' }}
           <span v-if="ln.faltas > 0 && ln.horas_proyectadas == null" class="text-rose-600">({{ ln.faltas }} falta(s))</span><br>
-          Horas normales {{ dinero(ln.base) }} · Extras {{ dinero(ln.extra_monto) }} ({{ n(ln.horas_extra) }} h)
+          {{ ln.base_diaria_calculada != null ? `Base diaria ${dinero(ln.base_diaria_calculada)} × ${ln.dias_trabajados} ${ln.dias_trabajados === 1 ? 'día' : 'días'}` : ln.base_semanal_calculada != null ? 'Base semanal' : 'Horas normales' }} {{ dinero(ln.base) }} · Extras {{ dinero(ln.extra_monto) }} ({{ n(ln.horas_extra) }} h)
+          <template v-if="Number(ln.descuento_retraso)"> · Retraso −{{ dinero(ln.descuento_retraso) }}</template>
           <template v-if="Number(ln.bonos)"> · Bonos {{ dinero(ln.bonos) }}</template>
           <template v-if="Number(ln.descuentos)"> · Descuentos −{{ dinero(ln.descuentos) }}</template>
         </p>
@@ -91,13 +96,13 @@
         <div>
           <h4 id="ajustes-titulo" class="text-sm font-black text-slate-800">Ajustes manuales</h4>
           <p class="text-xs font-medium text-slate-500">
-            {{ ln.pagada ? 'Esta semana ya se pagó: no se puede modificar.' : 'Corrige horas, suma bonos o resta descuentos. El total se recalcula al momento.' }}
+            {{ ln.pagada ? 'Esta semana ya se pagó: no se puede modificar.' : baseFija ? 'Suma bonos o resta descuentos con su motivo.' : 'Corrige horas, suma bonos o resta descuentos. El total se recalcula al momento.' }}
           </p>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <label v-for="c in campos" :key="c.key" class="block space-y-1">
             <span :class="etiqueta">{{ c.label }}</span>
-            <input :value="n(ln[c.key])" :disabled="ln.pagada" @change="editar({ [c.key]: num($event) })" type="number" min="0" :step="c.step" inputmode="decimal" :class="[campo, 'disabled:bg-slate-50 disabled:text-slate-400']" :aria-label="c.label">
+            <input :value="n(ln[c.key])" :disabled="ln.pagada || (baseFija && (c.key === 'horas_trabajadas' || c.key === 'horas_extra'))" @change="editar({ [c.key]: num($event) })" type="number" min="0" :step="c.step" inputmode="decimal" :class="[campo, 'disabled:bg-slate-50 disabled:text-slate-400']" :aria-label="c.label">
           </label>
         </div>
         <label class="block space-y-1">
@@ -147,7 +152,7 @@ import { useAdminPin } from '@/composables/useAdminPin'
 import NipKeypad from '@/components/NipKeypad.vue'
 import { rangoSemana, sumarDias } from '@/utils/fecha'
 
-interface DiaNomina { fecha: string; entrada: string; salida: string | null; horas: string; automatica: boolean; abierta: boolean; horas_proyectadas: string | null; cierre_por_nomina: boolean }
+interface DiaNomina { fecha: string; entrada: string; salida: string | null; horas: string; automatica: boolean; abierta: boolean; horas_proyectadas: string | null; cierre_por_nomina: boolean; fuera_horario: boolean; pagada: boolean }
 interface Linea {
   usuario_id: number; nombre: string
   dias_esperados: number; dias_trabajados: number; faltas: number
@@ -156,6 +161,7 @@ interface Linea {
   metodo_pago: 'efectivo' | 'tarjeta'; sale_de_caja: boolean; notas: string | null; pagada: boolean
   salidas_automaticas: number; ultimo_dia: string; bloqueo: string | null; dias: DiaNomina[]
   horas_proyectadas: string | null; total_proyectado: string | null
+  base_semanal_calculada: string | null; base_diaria_calculada: string | null; descuento_retraso: string | null;
   tarifa_hora: string | null; tarifa_hora_extra: string | null; horas_jornada: string | null
   desglose_jornadas: { fecha: string; horas: string; normales: string; extra: string; proyectado: boolean }[]
 }
@@ -184,6 +190,7 @@ const error = ref('')
 const pin = useAdminPin('Pagar nómina', 'Ingresa el PIN de un administrador para registrar el pago')
 
 const ln = computed(() => periodo.value?.lineas.find((l) => l.usuario_id === props.usuarioId) ?? null)
+const baseFija = computed(() => ln.value?.base_semanal_calculada != null || ln.value?.base_diaria_calculada != null)
 const desgloseDias = computed(() => ln.value?.desglose_jornadas ?? [])
 const inicio = computed(() => rangoSemana(Date.now(), offset.value).inicio)
 const etiquetaSemana = computed(() => {
@@ -201,16 +208,19 @@ const mensaje = (e: any, defecto: string) => {
   return typeof d === 'string' ? d : defecto
 }
 
+let consulta = 0
 async function abrir() {
+  const actual = ++consulta
+  periodo.value = null
   cargando.value = true
   error.value = ''
   try {
-    periodo.value = (await api.post('/nomina/periodos', { fecha_inicio: inicio.value })).data
+    const resultado = (await api.post('/nomina/periodos', { fecha_inicio: inicio.value })).data
+    if (actual === consulta) periodo.value = resultado
   } catch (e) {
-    periodo.value = null
-    error.value = mensaje(e, 'No se pudo calcular la nómina')
+    if (actual === consulta) error.value = mensaje(e, 'No se pudo calcular la nómina')
   } finally {
-    cargando.value = false
+    if (actual === consulta) cargando.value = false
   }
 }
 function cambiarSemana(d: number) {
