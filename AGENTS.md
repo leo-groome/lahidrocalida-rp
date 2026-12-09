@@ -449,6 +449,12 @@ Funciona en login, asistencia, turnos y autorizaciones de administrador en Caja.
 
 El proyecto está identificado en `.linear.yaml` (equipo VAL). Linear es la fuente de verdad del estado de los tickets. Antes de trabajar, consulta el ticket y sus criterios, contrástalos con el código y las pruebas; busca duplicados en el proyecto con `linear issues list --project <UUID> --limit 250 --output json`. Si la consulta es parcial o falla, indícalo sin inventar resultados. No guardes credenciales en el repositorio.
 
+**Obligatorio: usa siempre el CLI `linear` (instalado en el sistema) para leer o modificar Linear, nunca una tool MCP genérica de "issues"/"tracker".** El equipo VAL tiene varios proyectos (LaHidrocalida es uno de ellos); una tool MCP sin `--project` explícito mezcla issues de todos los proyectos del equipo y produce listados incorrectos. Comandos base:
+- Listar: `linear issues list --project <UUID> --limit 250 --output json` (el UUID sale de `.linear.yaml`).
+- Ver detalle: `linear issues get <ID> --output json`.
+- Crear/actualizar estado: `linear issues create` / `linear issues update <ID> --state <estado>`.
+Si una tool MCP de Linear aparece disponible, ignórala en este repositorio y usa el CLI.
+
 Cada tarea debe tener ticket. El usuario autorizó crear y actualizar tickets y estados como parte del trabajo: busca antes de crear. Usa estados existentes del equipo: `In Progress` al iniciar, `In Review` al abrir PR y `Done` tras llegar a `main` y completar la verificación aplicable. Enlaza PR, evidencia y desviaciones; no cierres trabajo ajeno sin comprobarlo. Si no hay PR o despliegue aplicable, registra cómo se verificó el resultado. Actualiza los documentos afectados en el mismo cambio.
 
 Flujo objetivo: rama `feature/`, `fix/`, `docs/` o `chore/` desde `develop` → PR a `develop` → PR de promoción a `main`. No hay rama QA permanente. No hagas commits directos en ramas permanentes. Revisa [docs/BRANCHING.md](docs/BRANCHING.md) y ejecuta los checks pertinentes antes de solicitar revisión. La promoción a producción requiere autorización; no asumas que el merge a `main` es inocuo.
