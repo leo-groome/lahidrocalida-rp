@@ -123,8 +123,9 @@
             <input type="checkbox" :checked="ln.sale_de_caja" @change="editar({ sale_de_caja: ($event.target as HTMLInputElement).checked })" class="h-5 w-5"> Sale de la caja
           </label>
         </div>
-        <button type="button" @click="pagar" :disabled="trabajando || !!ln.bloqueo || Number(ln.total_proyectado ?? ln.total) <= 0" class="w-full min-h-12 bg-[#00126D] text-white font-black rounded-xl disabled:opacity-40 active:scale-[0.99]" data-testid="pagar-empleado">
-          {{ trabajando ? 'Procesando…' : `Pagar nómina · ${dinero(ln.total_proyectado ?? ln.total)}` }}
+        <p v-if="intentoPendiente" class="text-xs font-bold text-amber-700" role="status">Hay un pago anterior sin confirmar. Reintenta esa misma operación por {{ dinero(intentoPendiente.confirmacion.monto) }} antes de iniciar otra.</p>
+        <button type="button" @click="pagar" :disabled="trabajando || (!intentoPendiente && (!!ln.bloqueo || Number(ln.total_proyectado ?? ln.total) <= 0))" class="w-full min-h-12 bg-[#00126D] text-white font-black rounded-xl disabled:opacity-40 active:scale-[0.99]" data-testid="pagar-empleado">
+          {{ trabajando ? 'Procesando…' : intentoPendiente ? `Reintentar pago · ${dinero(intentoPendiente.confirmacion.monto)}` : `Pagar nómina · ${dinero(ln.total_proyectado ?? ln.total)}` }}
         </button>
         <p v-if="ln.bloqueo" class="text-xs font-bold text-amber-700">{{ ln.bloqueo }}</p>
       </div>
@@ -152,7 +153,7 @@ import { useAdminPin } from '@/composables/useAdminPin'
 import NipKeypad from '@/components/NipKeypad.vue'
 import { rangoSemana, sumarDias } from '@/utils/fecha'
 
-interface DiaNomina { fecha: string; entrada: string; salida: string | null; horas: string; automatica: boolean; abierta: boolean; horas_proyectadas: string | null; cierre_por_nomina: boolean; fuera_horario: boolean; pagada: boolean }
+interface DiaNomina { registro_id: number; fecha: string; entrada: string; salida: string | null; horas: string; automatica: boolean; abierta: boolean; horas_proyectadas: string | null; cierre_por_nomina: boolean; fuera_horario: boolean; pagada: boolean }
 interface Linea {
   usuario_id: number; nombre: string
   dias_esperados: number; dias_trabajados: number; faltas: number
@@ -161,7 +162,7 @@ interface Linea {
   metodo_pago: 'efectivo' | 'tarjeta'; sale_de_caja: boolean; notas: string | null; pagada: boolean
   salidas_automaticas: number; ultimo_dia: string; bloqueo: string | null; dias: DiaNomina[]
   horas_proyectadas: string | null; total_proyectado: string | null
-  base_semanal_calculada: string | null; base_diaria_calculada: string | null; descuento_retraso: string | null;
+  base_semanal_calculada: string | null; base_diaria_calculada: string | null; huella_confirmacion: string | null; descuento_retraso: string | null;
   tarifa_hora: string | null; tarifa_hora_extra: string | null; horas_jornada: string | null
   desglose_jornadas: { fecha: string; horas: string; normales: string; extra: string; proyectado: boolean }[]
 }
@@ -182,6 +183,17 @@ const campos = [
   { key: 'descuentos' as const, label: 'Descuentos ($)', step: 0.01 },
 ]
 
+interface IntentoPago {
+  client_request_id: string
+  usuario_ids: number[]
+  confirmacion: { usuario_id: number; monto: string; registro_ids: number[]; huella: string }
+}
+const intentoPendiente = ref<IntentoPago | null>(null)
+const claveIntento = (id: number) => `nomina-pago:${id}:${props.usuarioId}`
+function cargarIntento(id: number) {
+  try { intentoPendiente.value = JSON.parse(sessionStorage.getItem(claveIntento(id)) || 'null') }
+  catch { intentoPendiente.value = null }
+}
 const offset = ref(0)
 const periodo = ref<Periodo | null>(null)
 const cargando = ref(false)
@@ -216,7 +228,7 @@ async function abrir() {
   error.value = ''
   try {
     const resultado = (await api.post('/nomina/periodos', { fecha_inicio: inicio.value })).data
-    if (actual === consulta) periodo.value = resultado
+    if (actual === consulta) { periodo.value = resultado; cargarIntento(resultado.id) }
   } catch (e) {
     if (actual === consulta) error.value = mensaje(e, 'No se pudo calcular la nómina')
   } finally {
@@ -251,17 +263,46 @@ async function editar(cambios: Record<string, unknown>) {
   }
 }
 async function pagar() {
-  if (!periodo.value) return
+  if (!periodo.value || !ln.value) return
   const id = periodo.value.id
+  const linea = ln.value
+  let intento: IntentoPago | null = intentoPendiente.value
+  if (!intento && linea.base_diaria_calculada != null) {
+    if (!linea.huella_confirmacion) { error.value = 'No se pudo preparar la confirmación. Actualiza la nómina.'; return }
+    intento = {
+      client_request_id: crypto.randomUUID(),
+      usuario_ids: [props.usuarioId],
+      confirmacion: {
+        usuario_id: props.usuarioId,
+        monto: linea.total,
+        registro_ids: linea.dias.filter((d) => !d.pagada).map((d) => d.registro_id),
+        huella: linea.huella_confirmacion,
+      },
+    }
+  }
   trabajando.value = true
+  let enviada = false
   try {
-    periodo.value = await pin.requestPinVerificado(
-      async (p) => (await api.post(`/nomina/periodos/${id}/pagar`, { pin_autorizacion: p, usuario_ids: [props.usuarioId] })).data,
-    )
+    periodo.value = await pin.requestPinVerificado(async (p) => {
+      if (intento) {
+        sessionStorage.setItem(claveIntento(id), JSON.stringify(intento))
+        intentoPendiente.value = intento
+      }
+      enviada = true
+      return (await api.post(`/nomina/periodos/${id}/pagar`, { pin_autorizacion: p, ...(intento ?? { usuario_ids: [props.usuarioId] }) })).data
+    })
+    sessionStorage.removeItem(claveIntento(id))
+    intentoPendiente.value = null
     error.value = ''
     window.dispatchEvent(new Event('catalogos-gastos-cambiados'))
-  } catch (e) {
-    error.value = mensaje(e, 'No se pudo pagar la nómina')
+    await abrir()
+  } catch (e: any) {
+    if (!enviada || e?.response?.status === 409 || e?.response?.status === 422) {
+      sessionStorage.removeItem(claveIntento(id))
+      intentoPendiente.value = null
+    }
+    if (e) error.value = mensaje(e, 'No se pudo confirmar el pago; reintenta la misma operación')
+    if (e?.response?.status === 409) { await abrir(); error.value = mensaje(e, 'La nómina cambió; vuelve a revisarla') }
   } finally {
     trabajando.value = false
   }

@@ -425,6 +425,22 @@ class NominaLinea(Base):
     usuario = relationship("Usuario")
 
 
+class OperacionNomina(Base):
+    """Resultado durable de una solicitud de pago de nómina."""
+
+    __tablename__ = "operaciones_nomina"
+    __table_args__ = (
+        UniqueConstraint("sucursal_id", "client_request_id", name="uq_nomina_request"),
+    )
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
+    periodo_id = Column(Integer, ForeignKey("nomina_periodos.id"), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    client_request_id = Column(String(36), nullable=False)
+    payload_hash = Column(String(64), nullable=False)
+    respuesta_json = Column(Text, nullable=False)
+
+
 class NominaJornadaPagada(Base):
     """Vincula cada jornada liquidada a su gasto; impide pagarla dos veces."""
 

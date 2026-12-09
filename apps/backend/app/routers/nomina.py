@@ -1,11 +1,15 @@
 """Configuración de sueldo y horario por empleado (base del cálculo de nómina)."""
 
+import hashlib
+import hmac
+import json
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import verificar_pin_admin
@@ -21,6 +25,7 @@ from app.models import (
     NominaJornadaPagada,
     NominaLinea,
     NominaPeriodo,
+    OperacionNomina,
     RegistroAsistencia,
     Usuario,
     get_local_datetime,
@@ -135,6 +140,9 @@ def set_pago(
     current_user: Usuario = Depends(require_roles("administrador")),
 ):
     _empleado(db, usuario_id, current_user.sucursal_id)
+    db.query(Usuario).filter_by(
+        id=usuario_id, sucursal_id=current_user.sucursal_id
+    ).with_for_update().one()
     pago = db.query(EmpleadoPago).filter(EmpleadoPago.usuario_id == usuario_id).first()
     valores = data.model_dump(exclude_unset=True)
     base_semanal = valores.get("base_semanal", pago.base_semanal if pago else None)
@@ -160,6 +168,9 @@ def set_horario(
 ):
     """Reemplaza el horario semanal completo (los días que no vengan quedan de descanso)."""
     _empleado(db, usuario_id, current_user.sucursal_id)
+    db.query(Usuario).filter_by(
+        id=usuario_id, sucursal_id=current_user.sucursal_id
+    ).with_for_update().one()
     db.query(HorarioEmpleado).filter(HorarioEmpleado.usuario_id == usuario_id).delete()
     filas = [
         HorarioEmpleado(
@@ -554,6 +565,7 @@ def _respuesta(db: Session, periodo: NominaPeriodo) -> PeriodoNominaResponse:
                 abiertas_hoy.setdefault(reg.usuario_id, []).append(reg.fecha_entrada)
         dias_por_usuario.setdefault(reg.usuario_id, []).append(
             DiaNomina(
+                registro_id=reg.id,
                 fecha=jornada_de(entrada),
                 entrada=reg.fecha_entrada,
                 salida=reg.fecha_salida,
@@ -596,7 +608,7 @@ def _respuesta(db: Session, periodo: NominaPeriodo) -> PeriodoNominaResponse:
                     proyectado=dia in proyectados,
                 )
             )
-    return PeriodoNominaResponse(
+    respuesta = PeriodoNominaResponse(
         id=periodo.id,
         fecha_inicio=periodo.fecha_inicio,
         fecha_fin=periodo.fecha_fin,
@@ -664,6 +676,38 @@ def _respuesta(db: Session, periodo: NominaPeriodo) -> PeriodoNominaResponse:
             for ln in lineas
         ],
     )
+    for vista in respuesta.lineas:
+        if vista.base_diaria_calculada is None or vista.pagada:
+            continue
+        pago = pagos_por_usuario.get(vista.usuario_id)
+        if pago is None:
+            continue
+        horarios = (
+            db.query(HorarioEmpleado)
+            .filter_by(sucursal_id=sucursal_id, usuario_id=vista.usuario_id)
+            .order_by(HorarioEmpleado.dia_semana)
+            .all()
+        )
+        estado = {
+            "sucursal": sucursal_id,
+            "periodo": periodo.id,
+            "linea": vista.model_dump(mode="json", exclude={"huella_confirmacion"}),
+            "pago": {
+                "base_diaria": str(pago.base_diaria),
+                "base_semanal": str(pago.base_semanal),
+                "tarifa": str(pago.tarifa_hora),
+                "extra": str(pago.tarifa_hora_extra),
+                "jornada": str(pago.horas_jornada),
+            },
+            "horarios": [
+                (h.dia_semana, h.hora_entrada.isoformat(), h.hora_salida.isoformat())
+                for h in horarios
+            ],
+        }
+        vista.huella_confirmacion = hashlib.sha256(
+            json.dumps(estado, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        ).hexdigest()
+    return respuesta
 
 
 def _periodo(
@@ -798,15 +842,53 @@ async def pagar_periodo(
     quien ya está pagado se omite.
     """
     periodo = _periodo(db, periodo_id, current_user.sucursal_id, bloquear=True)
+    admin = await verificar_pin_admin(db, data.pin_autorizacion, request, current_user)
+    payload_hash = hashlib.sha256(
+        json.dumps(
+            data.model_dump(mode="json", exclude={"pin_autorizacion"}),
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    if data.client_request_id:
+        anterior = (
+            db.query(OperacionNomina)
+            .filter_by(
+                sucursal_id=current_user.sucursal_id, client_request_id=str(data.client_request_id)
+            )
+            .first()
+        )
+        if anterior:
+            if (
+                anterior.periodo_id != periodo_id
+                or anterior.usuario_id != current_user.id
+                or not hmac.compare_digest(anterior.payload_hash, payload_hash)
+            ):
+                raise HTTPException(
+                    status_code=409, detail="La clave de pago ya se usó con otros datos"
+                )
+            return PeriodoNominaResponse.model_validate_json(anterior.respuesta_json)
     if periodo.estado == "pagada":
         return _respuesta(db, periodo)
-    admin = await verificar_pin_admin(db, data.pin_autorizacion, request, current_user)
     db.query(Usuario).filter(
         Usuario.sucursal_id == periodo.sucursal_id,
         Usuario.id.in_([ln.usuario_id for ln in periodo.lineas]),
     ).order_by(Usuario.id).with_for_update().all()
     # Serialize against clock-out and concurrent payments before computing amounts.
     desde, hasta = rango_jornadas(periodo.fecha_inicio, periodo.fecha_fin)
+    bloqueados_asistencia = (
+        db.query(RegistroAsistencia)
+        .join(Usuario, Usuario.id == RegistroAsistencia.usuario_id)
+        .filter(
+            Usuario.sucursal_id == periodo.sucursal_id,
+            RegistroAsistencia.fecha_entrada >= desde,
+            RegistroAsistencia.fecha_entrada < hasta,
+        )
+        .order_by(RegistroAsistencia.id)
+        .with_for_update(of=RegistroAsistencia)
+        .all()
+    )
+    asistencia_por_id = {reg.id: reg for reg in bloqueados_asistencia}
     abiertas = (
         db.query(RegistroAsistencia)
         .join(Usuario)
@@ -820,6 +902,8 @@ async def pagar_periodo(
         .all()
     )
     _recalcular(db, periodo)
+    # Normaliza el snapshot con los tipos y precisión persistidos antes de comparar.
+    db.expire_all()
     respuesta = _respuesta(db, periodo)
     bloqueos = {ln.usuario_id: ln.bloqueo for ln in respuesta.lineas}
     elegidas = [
@@ -836,6 +920,37 @@ async def pagar_periodo(
         if bloqueado:
             raise HTTPException(status_code=409, detail=bloqueado)
     vista = {ln.usuario_id: ln for ln in respuesta.lineas}
+    diarias = [ln for ln in elegidas if vista[ln.usuario_id].base_diaria_calculada is not None]
+    ids_confirmados = []
+    if diarias:
+        if (
+            len(diarias) != 1
+            or len(elegidas) != 1
+            or not data.client_request_id
+            or not data.confirmacion
+        ):
+            raise HTTPException(
+                status_code=422, detail="Confirma una nómina diaria con su clave de operación"
+            )
+        ln = diarias[0]
+        actual = vista[ln.usuario_id]
+        confirmacion = data.confirmacion
+        ids_confirmados = sorted(d.registro_id for d in actual.dias if not d.pagada)
+        if (
+            confirmacion.usuario_id != ln.usuario_id
+            or confirmacion.monto != Decimal(actual.total)
+            or sorted(confirmacion.registro_ids) != ids_confirmados
+            or len(set(confirmacion.registro_ids)) != len(confirmacion.registro_ids)
+            or not actual.huella_confirmacion
+            or not hmac.compare_digest(confirmacion.huella, actual.huella_confirmacion)
+        ):
+            raise HTTPException(
+                status_code=409, detail="La nómina cambió. Revísala antes de confirmar el pago"
+            )
+    elif data.client_request_id or data.confirmacion:
+        raise HTTPException(
+            status_code=422, detail="La confirmación corresponde a una nómina con tarifa diaria"
+        )
     a_pagar = [
         ln
         for ln in elegidas
@@ -906,7 +1021,10 @@ async def pagar_periodo(
         registro.fecha_salida = fin
         registro.cierre_por_nomina_en = get_local_datetime()
     db.flush()
-    _recalcular(db, periodo)
+    # El pago diario usa exactamente el importe confirmado; solo las modalidades
+    # anteriores necesitan recalcular tras el cierre proyectado de asistencia.
+    if not diarias:
+        _recalcular(db, periodo)
     grupos: dict[tuple[str, bool], list[NominaLinea]] = {}
     for ln in a_pagar:
         pago = (
@@ -944,38 +1062,19 @@ async def pagar_periodo(
             if ln.base_diaria_calculada is None:
                 ln.gasto_id = gasto.id
                 continue
-            ya_pagadas = {
-                p.fecha
-                for p in db.query(NominaJornadaPagada).filter_by(
-                    sucursal_id=periodo.sucursal_id, periodo_id=periodo.id, usuario_id=ln.usuario_id
-                )
-            }
-            registros_dia = (
-                db.query(RegistroAsistencia)
-                .filter(
-                    RegistroAsistencia.usuario_id == ln.usuario_id,
-                    RegistroAsistencia.fecha_entrada >= desde,
-                    RegistroAsistencia.fecha_entrada < hasta,
-                    RegistroAsistencia.fecha_salida.isnot(None),
-                    RegistroAsistencia.requiere_revision.is_(False),
-                )
-                .with_for_update()
-                .all()
-            )
-            for reg in registros_dia:
+            for registro_id in ids_confirmados:
+                reg = asistencia_por_id[registro_id]
                 fecha = jornada_de(to_mexico_aware(reg.fecha_entrada))
-                if fecha not in ya_pagadas:
-                    db.add(
-                        NominaJornadaPagada(
-                            sucursal_id=periodo.sucursal_id,
-                            periodo_id=periodo.id,
-                            usuario_id=ln.usuario_id,
-                            registro_id=reg.id,
-                            fecha=fecha,
-                            gasto_id=gasto.id,
-                        )
+                db.add(
+                    NominaJornadaPagada(
+                        sucursal_id=periodo.sucursal_id,
+                        periodo_id=periodo.id,
+                        usuario_id=ln.usuario_id,
+                        registro_id=reg.id,
+                        fecha=fecha,
+                        gasto_id=gasto.id,
                     )
-                    ya_pagadas.add(fecha)
+                )
             ln.bonos = ln.descuentos = Decimal(0)
             ln.notas = None
     db.flush()
@@ -994,6 +1093,22 @@ async def pagar_periodo(
             accion="pagar_nomina", ejecutado_por_id=current_user.id, autorizado_por_id=admin.id
         )
     )
-    db.commit()
-    db.refresh(periodo)
-    return _respuesta(db, periodo)
+    db.flush()
+    resultado = _respuesta(db, periodo)
+    if diarias:
+        db.add(
+            OperacionNomina(
+                sucursal_id=current_user.sucursal_id,
+                periodo_id=periodo.id,
+                usuario_id=current_user.id,
+                client_request_id=str(data.client_request_id),
+                payload_hash=payload_hash,
+                respuesta_json=resultado.model_dump_json(),
+            )
+        )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="La operación de nómina ya fue registrada")
+    return resultado

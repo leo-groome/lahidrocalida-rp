@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.deps import require_roles
 from app.domain.estados import MAX_HORAS_JORNADA
-from app.models import RegistroAsistencia, Usuario
+from app.models import NominaJornadaPagada, RegistroAsistencia, Usuario
 from app.schemas import (
     AsistenciaAnomaliasResumen,
     AsistenciaResumenItem,
@@ -225,9 +225,34 @@ def confirmar_salida(
     """Un admin fija la hora real de salida de un registro cerrado
     automáticamente. Limpia `requiere_revision`; conserva `cierre_automatico`
     como histórico de que este registro fue auto-cerrado."""
-    registro = db.query(RegistroAsistencia).filter(RegistroAsistencia.id == registro_id).first()
-    if not registro:
+    empleado_id = (
+        db.query(RegistroAsistencia.usuario_id)
+        .join(Usuario, Usuario.id == RegistroAsistencia.usuario_id)
+        .filter(
+            RegistroAsistencia.id == registro_id, Usuario.sucursal_id == current_user.sucursal_id
+        )
+        .scalar()
+    )
+    if empleado_id is None:
         raise HTTPException(status_code=404, detail="Registro no encontrado")
+    db.query(Usuario).filter_by(
+        id=empleado_id, sucursal_id=current_user.sucursal_id
+    ).with_for_update().one()
+    registro = (
+        db.query(RegistroAsistencia)
+        .filter_by(id=registro_id, usuario_id=empleado_id)
+        .with_for_update()
+        .one()
+    )
+
+    if (
+        db.query(NominaJornadaPagada.id)
+        .filter_by(sucursal_id=current_user.sucursal_id, registro_id=registro.id)
+        .first()
+    ):
+        raise HTTPException(
+            status_code=409, detail="La asistencia ya fue incluida en un pago de nómina"
+        )
 
     registro.fecha_salida = data.fecha_salida
     registro.requiere_revision = False

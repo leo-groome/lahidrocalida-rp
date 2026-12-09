@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, time
 from decimal import Decimal
+from uuid import uuid4
 
 from app.models import (
     EmpleadoPago,
@@ -496,6 +497,20 @@ def test_base_semanal_bloquea_checadas_incompletas(
     assert db_session.query(Gasto).count() == 0
 
 
+def _pago_confirmado(linea, pin):
+    return {
+        "pin_autorizacion": pin,
+        "usuario_ids": [linea["usuario_id"]],
+        "client_request_id": str(uuid4()),
+        "confirmacion": {
+            "usuario_id": linea["usuario_id"],
+            "monto": linea["total"],
+            "registro_ids": [d["registro_id"] for d in linea["dias"] if not d["pagada"]],
+            "huella": linea["huella_confirmacion"],
+        },
+    }
+
+
 def test_tarifa_diaria_acumula_dos_dias_y_paga_una_vez(
     como_rol, seed, db_session, admin_pin, monkeypatch
 ):
@@ -522,7 +537,7 @@ def test_tarifa_diaria_acumula_dos_dias_y_paga_una_vez(
     linea = _abrir(admin)["lineas"][0]
     assert Decimal(linea["horas_trabajadas"]) == Decimal(16)
     url = f"/nomina/periodos/{periodo['id']}/pagar"
-    payload = {"pin_autorizacion": admin_pin["pin"], "usuario_ids": [u.id]}
+    payload = _pago_confirmado(linea, admin_pin["pin"])
     assert admin.post(url, json=payload).status_code == 200
     assert admin.post(url, json=payload).status_code == 200
     assert db_session.query(Gasto).count() == 1
@@ -572,7 +587,7 @@ def test_tarifa_diaria_paga_checada_fuera_horario(
     assert ln["bloqueo"] is None
     r = admin.post(
         f"/nomina/periodos/{periodo['id']}/pagar",
-        json={"pin_autorizacion": admin_pin["pin"], "usuario_ids": [u.id]},
+        json=_pago_confirmado(ln, admin_pin["pin"]),
     )
     assert r.status_code == 200, r.text
     assert db_session.query(Gasto).one().total == Decimal(300)
@@ -616,7 +631,7 @@ def test_pagos_parciales_miercoles_y_sabado_sin_duplicar(
     assert periodo["lineas"][0]["bloqueo"] is None
     assert Decimal(periodo["lineas"][0]["total"]) == 300
     url = f"/nomina/periodos/{periodo['id']}/pagar"
-    payload = {"pin_autorizacion": admin_pin["pin"], "usuario_ids": [u.id]}
+    payload = _pago_confirmado(periodo["lineas"][0], admin_pin["pin"])
     r = admin.post(url, json=payload)
     assert r.status_code == 200, r.text
     assert Decimal(r.json()["lineas"][0]["total"]) == 0
@@ -633,7 +648,172 @@ def test_pagos_parciales_miercoles_y_sabado_sin_duplicar(
         ("2026-10-14", True),
         ("2026-10-17", False),
     ]
+    # Reintentar la operación original no paga la jornada nueva.
     assert admin.post(url, json=payload).status_code == 200
+    assert db_session.query(Gasto).count() == 1
+    nuevo_payload = _pago_confirmado(ln, admin_pin["pin"])
+    assert admin.post(url, json=nuevo_payload).status_code == 200
     assert db_session.query(Gasto).count() == 2
     assert db_session.query(NominaJornadaPagada).count() == 2
     assert sum(g.total for g in db_session.query(Gasto)) == Decimal(600)
+
+
+def test_confirmacion_rechaza_cambios_y_claves_reutilizadas(
+    como_rol, seed, db_session, admin_pin, monkeypatch
+):
+    from app.models import NominaJornadaPagada, OperacionNomina
+
+    monkeypatch.setattr("app.routers.nomina.jornada_actual", lambda: date(2026, 10, 19))
+    u = _empleado(db_session, seed, "Empleado prueba", horario=(4, 5))
+    db_session.query(EmpleadoPago).filter_by(usuario_id=u.id).one().base_diaria = Decimal(300)
+    _asistencia(db_session, u, dias=(16,))
+    db_session.commit()
+    admin = como_rol("administrador", id=admin_pin["usuario"].id)
+    periodo = _abrir(admin)
+    url = f"/nomina/periodos/{periodo['id']}/pagar"
+    anterior = _pago_confirmado(periodo["lineas"][0], admin_pin["pin"])
+    assert (
+        admin.post(
+            url, json={"pin_autorizacion": admin_pin["pin"], "usuario_ids": [u.id]}
+        ).status_code
+        == 422
+    )
+    importe_distinto = {**anterior, "confirmacion": {**anterior["confirmacion"], "monto": "1.00"}}
+    assert admin.post(url, json=importe_distinto).status_code == 409
+    ids_duplicados = {
+        **anterior,
+        "confirmacion": {
+            **anterior["confirmacion"],
+            "registro_ids": anterior["confirmacion"]["registro_ids"] * 2,
+        },
+    }
+    assert admin.post(url, json=ids_duplicados).status_code == 409
+    # Un ajuste de asistencia entre la vista y la confirmación invalida el snapshot.
+    reg = db_session.query(RegistroAsistencia).filter_by(usuario_id=u.id).one()
+    reg.fecha_entrada = _dt(16, 8, 31)
+    db_session.commit()
+    r = admin.post(url, json=anterior)
+    assert r.status_code == 409, r.text
+    assert db_session.query(Gasto).count() == 0
+    assert db_session.query(NominaJornadaPagada).count() == 0
+    assert db_session.query(OperacionNomina).count() == 0
+    # Una confirmación nueva paga exactamente la jornada mostrada.
+    actual = _abrir(admin)["lineas"][0]
+    confirmado = _pago_confirmado(actual, admin_pin["pin"])
+    primera = admin.post(url, json=confirmado)
+    assert primera.status_code == 200, primera.text
+    assert db_session.query(NominaJornadaPagada).count() == 1
+    registro_pagado = confirmado["confirmacion"]["registro_ids"][0]
+    assert (
+        admin.patch(
+            f"/asistencia/{registro_pagado}/confirmar-salida",
+            json={"fecha_salida": _dt(16, 17).isoformat()},
+        ).status_code
+        == 409
+    )
+    # La misma clave con otro monto no puede convertirse en otra operación.
+    modificado = {**confirmado, "confirmacion": {**confirmado["confirmacion"], "monto": "1.00"}}
+    assert admin.post(url, json=modificado).status_code == 409
+    assert db_session.query(Gasto).count() == 1
+
+
+def test_confirmacion_caducada_rechaza_jornada_nueva_y_tarifa_cambiada(
+    como_rol, seed, db_session, admin_pin, monkeypatch
+):
+    monkeypatch.setattr("app.routers.nomina.jornada_actual", lambda: date(2026, 10, 19))
+    u = _empleado(db_session, seed, "Empleado prueba", horario=(4, 5))
+    pago = db_session.query(EmpleadoPago).filter_by(usuario_id=u.id).one()
+    pago.base_diaria = Decimal(300)
+    _asistencia(db_session, u, dias=(16,))
+    db_session.commit()
+    admin = como_rol("administrador", id=admin_pin["usuario"].id)
+    periodo = _abrir(admin)
+    url = f"/nomina/periodos/{periodo['id']}/pagar"
+    anterior = _pago_confirmado(periodo["lineas"][0], admin_pin["pin"])
+    _asistencia(db_session, u, dias=(17,))
+    db_session.commit()
+    assert admin.post(url, json=anterior).status_code == 409
+    nuevo = _pago_confirmado(_abrir(admin)["lineas"][0], admin_pin["pin"])
+    pago.base_diaria = Decimal(350)
+    db_session.commit()
+    assert admin.post(url, json=nuevo).status_code == 409
+    assert db_session.query(Gasto).count() == 0
+
+
+def test_reintentos_concurrentes_de_pago_en_postgres(
+    como_rol, seed, db_engine, db_session, admin_pin, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import pytest
+
+    from app.models import NominaJornadaPagada, OperacionNomina
+
+    if db_engine.dialect.name != "postgresql":
+        pytest.skip("Requiere PostgreSQL desechable")
+    monkeypatch.setattr("app.routers.nomina.jornada_actual", lambda: date(2026, 10, 19))
+    u = _empleado(db_session, seed, "Empleado prueba", horario=(4, 5))
+    db_session.query(EmpleadoPago).filter_by(usuario_id=u.id).one().base_diaria = Decimal(300)
+    _asistencia(db_session, u, dias=(16,))
+    db_session.commit()
+    admin = como_rol("administrador", id=admin_pin["usuario"].id)
+    periodo = _abrir(admin)
+    payload = _pago_confirmado(periodo["lineas"][0], admin_pin["pin"])
+    url = f"/nomina/periodos/{periodo['id']}/pagar"
+    barrera = Barrier(2)
+
+    def enviar():
+        barrera.wait(timeout=10)
+        return admin.post(url, json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        respuestas = list(pool.map(lambda _: enviar(), range(2)))
+    assert [r.status_code for r in respuestas] == [200, 200]
+    assert respuestas[0].json() == respuestas[1].json()
+    db_session.expire_all()
+    assert db_session.query(Gasto).count() == 1
+    assert db_session.query(NominaJornadaPagada).count() == 1
+    assert db_session.query(OperacionNomina).count() == 1
+
+
+def test_pago_registra_solo_jornadas_confirmadas_si_aparece_otra_durante_pago(
+    como_rol, seed, db_session, admin_pin, monkeypatch
+):
+    from app.models import NominaJornadaPagada
+    from app.routers import nomina
+
+    monkeypatch.setattr("app.routers.nomina.jornada_actual", lambda: date(2026, 10, 19))
+    u = _empleado(db_session, seed, "Empleado prueba", horario=(4, 5))
+    db_session.query(EmpleadoPago).filter_by(usuario_id=u.id).one().base_diaria = Decimal(300)
+    _asistencia(db_session, u, dias=(16,))
+    db_session.commit()
+    admin = como_rol("administrador", id=admin_pin["usuario"].id)
+    periodo = _abrir(admin)
+    payload = _pago_confirmado(periodo["lineas"][0], admin_pin["pin"])
+    original = nomina._respuesta
+    insertada = False
+
+    def respuesta_con_nueva_jornada(db, periodo):
+        nonlocal insertada
+        vista = original(db, periodo)
+        if not insertada:
+            insertada = True
+            db.add(
+                RegistroAsistencia(
+                    usuario_id=u.id, fecha_entrada=_dt(17, 8), fecha_salida=_dt(17, 16)
+                )
+            )
+            db.flush()
+        return vista
+
+    monkeypatch.setattr(nomina, "_respuesta", respuesta_con_nueva_jornada)
+    r = admin.post(f"/nomina/periodos/{periodo['id']}/pagar", json=payload)
+    assert r.status_code == 200, r.text
+    assert db_session.query(Gasto).one().total == Decimal(300)
+    assert db_session.query(NominaJornadaPagada).count() == 1
+    assert [(d["fecha"], d["pagada"]) for d in r.json()["lineas"][0]["dias"]] == [
+        ("2026-10-16", True),
+        ("2026-10-17", False),
+    ]
+    assert Decimal(r.json()["lineas"][0]["total"]) == 300
