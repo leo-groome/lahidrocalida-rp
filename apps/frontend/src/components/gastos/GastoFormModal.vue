@@ -48,6 +48,7 @@
                  placeholder="Selecciona el proveedor..."
                  class="w-full"
               />
+              <ProveedoresSugeridos :articulos="form.detalles.map(d => d.articulo_id).filter(Boolean)" @seleccionar="form.proveedor_id = $event" />
             </div>
           </div>
 
@@ -181,6 +182,7 @@ const gastoSubmission = useGastoSubmission()
 import { ref, reactive, onMounted, computed, watch } from 'vue'
 import api from '@/api/client'
 import SearchableSelect from './SearchableSelect.vue'
+import ProveedoresSugeridos from './ProveedoresSugeridos.vue'
 import GastoDetallesEditor from './GastoDetallesEditor.vue'
 import {
   X, Calendar, Truck, Banknote,
@@ -203,7 +205,7 @@ const formatCurrency = (val: number) => val.toLocaleString('es-MX', {
 // Form state
 const form = reactive({
   id: null,
-  proveedor_id: null,
+  proveedor_id: null as number | null,
   fecha_gasto: datetimeLocalAhora(),
   tipo_gasto: 'directo',
   metodo_pago: 'efectivo',

@@ -22,6 +22,7 @@
       </label>
     </div>
 
+    <p v-if="errorRotacion" role="alert" class="text-sm font-bold text-rose-700">{{ errorRotacion }}</p>
     <div v-if="previews.length" class="flex gap-2 overflow-x-auto pt-2 pr-2 pb-1">
       <div v-for="(p, i) in previews" :key="p.url" class="relative flex-shrink-0">
         <span v-if="p.error" class="w-16 h-16 flex items-center text-center text-[10px] bg-slate-100 rounded-xl">Vista previa no disponible</span>
@@ -38,6 +39,14 @@
             <Maximize2 class="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
           </span>
         </button>
+        <button
+          type="button"
+          :disabled="procesando"
+          @click="rotar(i)"
+          class="absolute bottom-0 left-0 w-8 h-8 rounded-lg bg-slate-900/90 text-white flex items-center justify-center disabled:opacity-40"
+          :aria-label="`Rotar foto ${i + 1} del ticket 90 grados`"
+          title="Rotar foto 90 grados"
+        ><RotateCw class="w-4 h-4" /></button>
         <button
           type="button"
           @click="quitar(i)"
@@ -75,8 +84,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { Camera, Image as ImageIcon, Loader2, Maximize2, X } from 'lucide-vue-next'
-import { MAX_FOTOS, prepararFoto } from '@/composables/useAdjuntosGasto'
+import { Camera, Image as ImageIcon, Loader2, Maximize2, RotateCw, X } from 'lucide-vue-next'
+import { MAX_FOTOS, prepararFoto, rotarFoto } from '@/composables/useAdjuntosGasto'
 
 const modelValue = defineModel<File[]>({ default: () => [] })
 
@@ -92,6 +101,26 @@ onBeforeUnmount(() => urls.forEach((u) => URL.revokeObjectURL(u)))
 const procesando = defineModel<boolean>('processing', { default: false })
 const lleno = computed(() => modelValue.value.length >= MAX_FOTOS)
 const fotoAmpliada = ref<string | null>(null)
+const errorRotacion = ref('')
+
+async function rotar(i: number) {
+  const original = modelValue.value[i]
+  if (!original || procesando.value) return
+  errorRotacion.value = ''
+  procesando.value = true
+  try {
+    const girada = await rotarFoto(original)
+    const index = modelValue.value.indexOf(original)
+    if (index !== -1) {
+      cerrarAmpliacion()
+      modelValue.value = modelValue.value.map((foto, j) => j === index ? girada : foto)
+    }
+  } catch {
+    errorRotacion.value = 'No se pudo rotar esta foto. Intenta con otra imagen.'
+  } finally {
+    procesando.value = false
+  }
+}
 
 // Convierte a WebP al elegir: la vista previa es inmediata y la subida posterior no espera.
 async function onElegir(e: Event) {

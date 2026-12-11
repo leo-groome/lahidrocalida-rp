@@ -172,6 +172,7 @@
       :articulos="articulos"
     />
   </div>
+  <ProveedoresSugeridos v-if="modo === 'insumo'" :articulos="articulosSeleccionados" @seleccionar="proveedorId = $event" />
 
   <!-- Método de pago a la vista en servicios (suelen pagarse por tarjeta/transferencia) -->
   <div v-if="modo === 'servicio' && !forzarEfectivo" class="grid grid-cols-2 gap-2">
@@ -291,6 +292,7 @@ import { useGastosPendientesStore } from '@/stores/gastos-pendientes'
 import type { GastoPendiente } from '@/utils/gasto-queue-db'
 import ComprasFilasResolver from '@/components/gastos/ComprasFilasResolver.vue'
 import SearchableSelect from '@/components/gastos/SearchableSelect.vue'
+import ProveedoresSugeridos from '@/components/gastos/ProveedoresSugeridos.vue'
 import FotoTicketInput from '@/components/gastos/FotoTicketInput.vue'
 import GastoDetallesEditor from '@/components/gastos/GastoDetallesEditor.vue'
 import type { ConceptoGasto } from '@/stores/catalogos-gastos'
@@ -402,6 +404,10 @@ const proveedorNombre = computed(
 const montoNum = computed(() => Number(montoTotal.value) || 0)
 // Filas manuales con artículo elegido; las vacías (sin artículo) se ignoran.
 const manualesElegidos = computed(() => detallesManuales.value.filter((d) => d.articulo_id))
+const articulosSeleccionados = computed<number[]>(() => [
+  ...filas.value.map(f => f.articulo_id),
+  ...manualesElegidos.value.map(d => d.articulo_id),
+].filter((id): id is number => typeof id === 'number' && id > 0))
 const manualesValidos = computed(() =>
   manualesElegidos.value.every((d) => Number(d.cantidad) > 0 && Number(d.subtotal_linea) > 0),
 )
