@@ -5,7 +5,8 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -165,6 +166,43 @@ def _build_nomina_detalles(
     if total <= 0:
         raise HTTPException(status_code=400, detail="El total de la nómina debe ser mayor a 0")
     return detalles, total
+
+
+class ProveedorSugerido(BaseModel):
+    id: int
+    nombre: str
+    articulos: int
+    compras: int
+
+
+@router.get("/proveedores/sugerencias", response_model=List[ProveedorSugerido])
+def sugerir_proveedores(
+    articulo_id: List[int] = Query(..., min_length=1, max_length=50),
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
+):
+    """Ordena proveedores por cobertura, frecuencia de compras y recencia."""
+    if current_user.sucursal_id is None or any(i <= 0 for i in articulo_id):
+        raise HTTPException(status_code=400, detail="Sucursal o artículos inválidos")
+    cobertura = func.count(func.distinct(GastoDetalle.articulo_id))
+    compras = func.count(func.distinct(Gasto.id))
+    ultima_compra = func.max(Gasto.fecha_gasto)
+    filas = (
+        db.query(Proveedor.id, Proveedor.nombre, cobertura, compras, ultima_compra)
+        .join(Gasto, Gasto.proveedor_id == Proveedor.id)
+        .join(GastoDetalle, GastoDetalle.gasto_id == Gasto.id)
+        .filter(
+            Proveedor.sucursal_id == current_user.sucursal_id,
+            Gasto.sucursal_id == current_user.sucursal_id,
+            GastoDetalle.articulo_id.in_(set(articulo_id)),
+        )
+        .group_by(Proveedor.id, Proveedor.nombre)
+        .order_by(cobertura.desc(), compras.desc(), ultima_compra.desc(), Proveedor.id)
+        .all()
+    )
+    return [
+        {"id": row[0], "nombre": row[1], "articulos": row[2], "compras": row[3]} for row in filas
+    ]
 
 
 @router.get("/proveedores", response_model=List[ProveedorResponse])
