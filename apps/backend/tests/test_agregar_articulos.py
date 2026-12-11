@@ -61,6 +61,50 @@ def test_replay_con_mismo_client_request_id_no_duplica(como_rol, seed, db_sessio
     assert len(articulos) == 1  # no se duplicó
 
 
+def test_agregar_a_listo_conserva_estados_y_permite_terminar(como_rol, seed, db_session):
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    pedido.estado = "listo"
+    anteriores = [
+        ArticuloPedido(
+            pedido_id=pedido.id,
+            platillo_id=seed["platillos"][i].id,
+            cantidad=1,
+            precio_cobrado=100,
+            estado_item=estado,
+        )
+        for i, estado in enumerate(("listo", "entregado"))
+    ]
+    db_session.add_all(anteriores)
+    db_session.commit()
+    response = como_rol("mesero").put(
+        f"/pedidos/{pedido.id}/agregar-articulos",
+        json={"articulos": [{"platillo_id": seed["platillos"][2].id, "cantidad": 1}]},
+    )
+    assert response.status_code == 200
+    assert response.json()["estado"] == "pendiente"
+    items = response.json()["articulos_pedido"]
+    assert [item["estado_item"] for item in items] == ["listo", "entregado", "pendiente"]
+    nuevo = items[-1]["id"]
+    inicio = como_rol("cocina").put(f"/pedidos/{pedido.id}", json={"estado": "preparando"})
+    assert inicio.status_code == 200
+    result = como_rol("cocina").put(f"/pedidos/articulos/{nuevo}", json={"estado_item": "listo"})
+    assert result.status_code == 200
+    assert result.json()["pedido_estado"] == "listo"
+
+
+def test_no_reactivar_pedido_listo_si_articulo_es_invalido(como_rol, seed, db_session):
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    pedido.estado = "listo"
+    db_session.commit()
+    response = como_rol("mesero").put(
+        f"/pedidos/{pedido.id}/agregar-articulos",
+        json={"articulos": [{"platillo_id": 999999, "cantidad": 1}]},
+    )
+    assert response.status_code == 400
+    db_session.refresh(pedido)
+    assert pedido.estado == "listo"
+
+
 def test_constraint_rechaza_fila_duplicada_a_nivel_db(db_session, seed):
     """La unicidad es real a nivel de DB, no solo un chequeo de aplicación:
     dos filas con el mismo (pedido_id, client_request_id) deben violarla."""
