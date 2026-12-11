@@ -1467,16 +1467,13 @@ async def agregar_articulos_pedido(
     # Actualizar total del pedido
     pedido.total += total_agregado
 
-    # Si el pedido estaba en "pendiente", mantenerlo así para re-procesar todo
-    # Si estaba en otros estados, los artículos nuevos van a cocina como "agregados"
-    # Si el pedido estaba "entregado", volver a "pendiente" para que aparezca en KDS
+    # Reactivar pedidos listos o entregados sin alterar artículos anteriores.
     estado_original = pedido.estado
-    if pedido.estado == "entregado":
+    if pedido.estado in ("listo", "entregado"):
         pedido.estado = "pendiente"
-        # REINICIAR TEMPORIZADOR: Actualizar fecha de creación para que vaya al final de la cola
-        # get_mexico_now() y no datetime.now(): fecha_creacion participa en el unique
-        # constraint del numero_display diario y en la ventana del día del KDS
-        pedido.fecha_creacion = get_mexico_now()
+        if estado_original == "entregado":
+            # Conservar el comportamiento previo para pedidos ya entregados.
+            pedido.fecha_creacion = get_mexico_now()
 
     try:
         db.commit()

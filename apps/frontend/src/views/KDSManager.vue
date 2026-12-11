@@ -210,6 +210,12 @@ function getArticuloStyles(estado: string) {
   }
 }
 
+function articulosPorPreparar(pedido: Pedido): number {
+  return (pedido.articulos_pedido || []).filter(a =>
+    a.estado_item === EstadoArticuloPedido.PENDIENTE || a.estado_item === EstadoArticuloPedido.PREPARANDO
+  ).length
+}
+
 function getArticuloIcon(estado: string) {
   switch (estado) {
     case EstadoArticuloPedido.PENDIENTE: return Circle
@@ -535,7 +541,7 @@ onUnmounted(() => {
                      <Utensils class="w-3 h-3 md:w-4 md:h-4 text-white opacity-30" />
                    </div>
                 </div>
-                <span class="text-sm md:text-base font-black uppercase tracking-[0.3em] text-white/70">{{ p.articulos_pedido?.length || 0 }} artículos por preparar</span>
+                <span class="text-sm md:text-base font-black uppercase tracking-[0.3em] text-white/70">{{ articulosPorPreparar(p) }} artículos por preparar</span>
               </div>
             </transition>
           </div>
