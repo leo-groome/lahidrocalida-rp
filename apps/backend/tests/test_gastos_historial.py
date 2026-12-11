@@ -4,7 +4,7 @@ de días sin compras."""
 
 from datetime import datetime, timedelta
 
-from app.models import Articulo, CategoriaArticulo, Gasto, GastoDetalle, Proveedor
+from app.models import Articulo, CategoriaArticulo, Gasto, GastoDetalle, Proveedor, Sucursal
 from app.utils.timezone import MEXICO_TZ, jornada_actual
 
 DIA = "2026-10-16"
@@ -53,6 +53,50 @@ def _catalogo(db):
     db.add_all([leche, crema, res])
     db.commit()
     return cat, leche, crema, res
+
+
+def test_sugerencias_priorizan_cobertura_frecuencia_y_aislan_sucursal(como_rol, seed, db_session):
+    _, leche, crema, _ = _catalogo(db_session)
+    sucursal = seed["sucursal"]
+    otra = Sucursal(nombre="Otra")
+    db_session.add(otra)
+    db_session.flush()
+    frecuente = Proveedor(nombre="Frecuente", sucursal_id=sucursal.id)
+    completo = Proveedor(nombre="Completo", sucursal_id=sucursal.id)
+    externo = Proveedor(nombre="Externo", sucursal_id=otra.id)
+    db_session.add_all([frecuente, completo, externo])
+    db_session.commit()
+    for hora in (9, 10, 11):
+        _gasto(db_session, seed, _mx(DIA, hora), 20, proveedor=frecuente, lineas=[(leche, 1, 20)])
+    _gasto(
+        db_session,
+        seed,
+        _mx(DIA, 12),
+        50,
+        proveedor=completo,
+        lineas=[(leche, 1, 20), (crema, 1, 30)],
+    )
+    _gasto(
+        db_session, {"sucursal": otra}, _mx(DIA, 13), 20, proveedor=externo, lineas=[(leche, 1, 20)]
+    )
+    client = como_rol("compras")
+    uno = client.get("/gastos/proveedores/sugerencias", params=[("articulo_id", leche.id)])
+    assert uno.status_code == 200
+    assert [p["nombre"] for p in uno.json()] == ["Frecuente", "Completo"]
+    varios = client.get(
+        "/gastos/proveedores/sugerencias",
+        params=[("articulo_id", leche.id), ("articulo_id", crema.id)],
+    )
+    assert [p["nombre"] for p in varios.json()] == ["Completo", "Frecuente"]
+    assert (
+        client.get("/gastos/proveedores/sugerencias", params={"articulo_id": -1}).status_code == 400
+    )
+    assert (
+        como_rol("mesero")
+        .get("/gastos/proveedores/sugerencias", params={"articulo_id": leche.id})
+        .status_code
+        == 403
+    )
 
 
 def test_suma_total_es_numero_y_cubre_todo_el_filtro(como_rol, seed, db_session):

@@ -1,6 +1,8 @@
 # La Hidrocálida POS — Estado actual del sistema
 
 > **VAL-277:** al agregar artículos a un pedido listo, vuelve a pendiente para cocina sin cambiar los estados de los artículos anteriores. El indicador de cocina cuenta solo artículos pendientes o en preparación.
+> **VAL-272:** Compras muestra proveedores sugeridos a partir de compras anteriores de la sucursal, ordenados por cobertura de artículos, frecuencia y fecha. La selección sigue siendo manual.
+> **VAL-273:** las fotos de tickets pueden girarse en incrementos de 90° antes de registrar el gasto; la imagen guardada conserva la orientación elegida.
 
 > **VAL-274 (en revisión):** base fija semanal o tarifa diaria por jornadas trabajadas; la tarifa diaria admite pagos parciales y marca jornadas ya pagadas. Los días fuera de horario se identifican y requieren revisión de extras; las asistencias incompletas bloquean el pago. Pendientes variantes de tarifa por día, resolución de excepciones y validación laboral. Ver [Nómina: reglas y casos](NOMINA.md).
 > **Nota de vigencia (2026-11-25):** Esta fotografía contiene información histórica y no ha sido conciliada íntegramente con el código actual. Para la línea base comprobada y sus límites, consulta [LINEA_BASE.md](LINEA_BASE.md).

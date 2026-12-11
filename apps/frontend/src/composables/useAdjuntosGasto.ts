@@ -47,6 +47,29 @@ export async function prepararFoto(file: File): Promise<File> {
   return new File([blob], `ticket.${ext}`, { type: blob.type })
 }
 
+/** Gira la imagen 90° y devuelve un archivo que conserva la orientación al subirlo. */
+export async function rotarFoto(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.height
+    canvas.height = bitmap.width
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('No se pudo procesar la imagen')
+    ctx.translate(canvas.width, 0)
+    ctx.rotate(Math.PI / 2)
+    ctx.drawImage(bitmap, 0, 0)
+    let blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', CALIDAD))
+    if (!blob || blob.type !== 'image/webp') {
+      blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', CALIDAD))
+    }
+    if (!blob) throw new Error('No se pudo guardar la imagen girada')
+    return new File([blob], `ticket.${EXT[blob.type] ?? 'jpg'}`, { type: blob.type })
+  } finally {
+    bitmap.close()
+  }
+}
+
 /** Sube las fotos de un gasto ya creado. Devuelve cuántas fallaron. */
 export async function subirAdjuntos(gastoId: number, fotos: File[]): Promise<number> {
   let fallidas = 0
