@@ -5,6 +5,7 @@ import { useAuthStore } from '../stores/auth'
 import { usePedidosStore } from '../stores/pedidos'
 import { websocketService } from '@/services/websocket'
 import { captureKdsDeviceTokenFromUrl } from '@/services/kdsDevice'
+import { EstadoPedido, EstadoArticuloPedido, esBebida } from '@/constants/estados'
 import { useRouter } from 'vue-router'
 import {
   Clock,
@@ -25,11 +26,13 @@ const ahora = ref(new Date())
 
 const todasLasComandas = computed(() => {
   return pedidosStore.pedidosKDS
-    .filter(p => ['pendiente', 'preparando'].includes(p.estado))
+    // Pedir la cuenta (CUENTA_SOLICITADA) no saca la comanda de cocina: lo que
+    // importa es si sus artículos ya se entregaron, no el estado del pedido.
+    .filter(p => ([EstadoPedido.PENDIENTE, EstadoPedido.PREPARANDO, EstadoPedido.CUENTA_SOLICITADA] as string[]).includes(p.estado))
     .map(p => {
       const articulosVisibles = (p.articulos_pedido || []).filter(a =>
-        ['pendiente', 'preparando', 'listo'].includes(a.estado_item) &&
-        !['Bebidas', 'Aguas', 'Refrescos'].includes(a.platillo?.categoria || '')
+        ([EstadoArticuloPedido.PENDIENTE, EstadoArticuloPedido.PREPARANDO, EstadoArticuloPedido.LISTO] as string[]).includes(a.estado_item) &&
+        !esBebida(a.platillo?.categoria)
       )
       return { ...p, articulos_pedido: articulosVisibles }
     })

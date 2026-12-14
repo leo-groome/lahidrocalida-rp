@@ -48,9 +48,14 @@ export const usePedidosStore = defineStore('pedidos', () => {
   })
 
   const pedidosKDS = computed(() => {
-    // Para KDS: mostrar solo pedidos activos (no entregados ni pagados)
+    // Para KDS: mostrar pedidos activos (no entregados ni pagados).
+    // CUENTA_SOLICITADA no se excluye aquí: pedir la cuenta no significa que
+    // la comanda ya se entregó, y excluirla a este nivel dejaba el pedido
+    // huérfano en cocina aunque sus artículos siguieran pendientes (VAL-292).
+    // El filtrado por artículo (pendiente/preparando/listo vs. entregado) es
+    // responsabilidad de cada vista (KDSView, KDSManager).
     return pedidos.value.filter(p =>
-      !([EstadoPedido.ENTREGADO, EstadoPedido.CUENTA_SOLICITADA, EstadoPedido.PAGADO, EstadoPedido.CANCELADO, EstadoPedido.DIVIDIDO, EstadoPedido.ENTREGADO_REPARTIDOR] as string[]).includes(p.estado)
+      !([EstadoPedido.ENTREGADO, EstadoPedido.PAGADO, EstadoPedido.CANCELADO, EstadoPedido.DIVIDIDO, EstadoPedido.ENTREGADO_REPARTIDOR] as string[]).includes(p.estado)
     ).slice(0, 60) // Limitar a 60 para performance
   })
 
