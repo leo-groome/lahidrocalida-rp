@@ -5,7 +5,7 @@ import { useAuthStore } from '../stores/auth'
 import { usePedidosStore } from '../stores/pedidos'
 import { useRouter } from 'vue-router'
 import { formatElapsed } from '@/utils/dateUtils'
-import { EstadoArticuloPedido, EstadoPedido } from '@/constants/estados'
+import { EstadoArticuloPedido, EstadoPedido, esBebida } from '@/constants/estados'
 import { 
   Flame, 
   CheckCircle, 
@@ -52,13 +52,15 @@ let timer: number | undefined
 
 const pedidosActivos = computed(() => {
   return pedidosStore.pedidosKDS
-    .filter(p => ([EstadoPedido.PENDIENTE, EstadoPedido.PREPARANDO, EstadoPedido.LISTO, EstadoPedido.ENTREGADO] as string[]).includes(p.estado))
+    // CUENTA_SOLICITADA se incluye: pedir la cuenta no debe sacar la comanda
+    // de cocina mientras le falten artículos por preparar/entregar (VAL-292).
+    .filter(p => ([EstadoPedido.PENDIENTE, EstadoPedido.PREPARANDO, EstadoPedido.LISTO, EstadoPedido.ENTREGADO, EstadoPedido.CUENTA_SOLICITADA] as string[]).includes(p.estado))
     .map(p => {
       const articulosVisibles = (p.articulos_pedido || []).filter(a =>
         ([EstadoArticuloPedido.PENDIENTE, EstadoArticuloPedido.PREPARANDO, EstadoArticuloPedido.LISTO] as string[]).includes(a.estado_item) &&
-        !['Bebidas', 'Aguas', 'Refrescos'].includes(a.platillo?.categoria || '')
+        !esBebida(a.platillo?.categoria)
       )
-      
+
       return {
         ...p,
         articulos_pedido: articulosVisibles
@@ -69,13 +71,20 @@ const pedidosActivos = computed(() => {
 
 const pedidosRecienCompletados = computed(() => {
   const hace20Minutos = Date.now() - (20 * 60 * 1000)
-  
+
   return pedidosStore.pedidosKDS
     .filter(p => {
       if (p.estado !== EstadoPedido.LISTO) return false
       const tiempoCreacion = new Date(p.fecha_creacion).getTime()
       return tiempoCreacion >= hace20Minutos
     })
+    // Igual que en pedidosActivos: las bebidas no cuentan para el resumen de
+    // cocina (íconos/contador), si no, inflan la vista con artículos que
+    // nunca pasaron por KDS.
+    .map(p => ({
+      ...p,
+      articulos_pedido: (p.articulos_pedido || []).filter(a => !esBebida(a.platillo?.categoria))
+    }))
     .sort((a, b) => new Date(b.fecha_creacion).getTime() - new Date(a.fecha_creacion).getTime())
 })
 
