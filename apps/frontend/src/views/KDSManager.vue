@@ -6,6 +6,7 @@ import { usePedidosStore } from '../stores/pedidos'
 import { useRouter } from 'vue-router'
 import { formatElapsed } from '@/utils/dateUtils'
 import { EstadoArticuloPedido, EstadoPedido, esBebida } from '@/constants/estados'
+import { etapaCocina } from '@/utils/kds'
 import { 
   Flame, 
   CheckCircle, 
@@ -481,7 +482,7 @@ onUnmounted(() => {
                   </span>
                 </div>
                 <!-- Indicador de acción (solo si preparando) -->
-                <div v-if="p.estado === EstadoPedido.PREPARANDO" class="flex gap-2">
+                <div v-if="etapaCocina(p.estado, p.articulos_pedido || []) === EstadoPedido.PREPARANDO" class="flex gap-2">
                   <div v-for="i in 3" :key="i" class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" :style="`animation-delay: ${i * 0.3}s`"></div>
                 </div>
               </div>
@@ -496,17 +497,17 @@ onUnmounted(() => {
                   </button>
                 </template>
                 <template v-else>
-                  <button v-if="p.estado === EstadoPedido.PENDIENTE" @click="updateEstadoPedidoOptimistic(p, EstadoPedido.PREPARANDO)"
+                  <button v-if="etapaCocina(p.estado, p.articulos_pedido || []) === EstadoPedido.PENDIENTE" @click="updateEstadoPedidoOptimistic(p, EstadoPedido.PREPARANDO)"
                           class="flex items-center justify-center gap-3 bg-amber-500 hover:bg-amber-400 text-[#00126D] font-black px-6 py-4 md:px-10 md:py-5 rounded-2xl md:rounded-[2rem] transition-all shadow-2xl active:scale-95 border border-amber-300 w-full lg:w-auto">
                     <Flame class="w-6 h-6 md:w-8 md:h-8" />
                     <span class="text-base md:text-xl uppercase tracking-widest font-black">¡Cocinar!</span>
                   </button>
-                  <button v-else-if="p.estado === EstadoPedido.PREPARANDO" @click="updateEstadoPedidoOptimistic(p, EstadoPedido.LISTO)"
+                  <button v-else-if="etapaCocina(p.estado, p.articulos_pedido || []) === EstadoPedido.PREPARANDO" @click="updateEstadoPedidoOptimistic(p, EstadoPedido.LISTO)"
                           class="flex items-center justify-center gap-3 bg-emerald-500 hover:bg-emerald-400 text-white font-black px-6 py-4 md:px-10 md:py-5 rounded-2xl md:rounded-[2rem] transition-all shadow-2xl active:scale-95 border border-emerald-400 w-full lg:w-auto">
                     <CheckCircle class="w-6 h-6 md:w-8 md:h-8" />
                     <span class="text-base md:text-xl uppercase tracking-widest font-black">¡Listo!</span>
                   </button>
-                  <button v-else-if="p.estado === EstadoPedido.LISTO" @click="updateEstadoPedidoOptimistic(p, EstadoPedido.ENTREGADO)"
+                  <button v-else-if="etapaCocina(p.estado, p.articulos_pedido || []) === EstadoPedido.LISTO" @click="updateEstadoPedidoOptimistic(p, EstadoPedido.ENTREGADO)"
                           class="flex items-center justify-center gap-3 bg-blue-600 hover:bg-blue-500 text-white font-black px-6 py-4 md:px-10 md:py-5 rounded-2xl md:rounded-[2rem] transition-all shadow-2xl active:scale-95 border border-blue-400 w-full lg:w-auto">
                     <PackageCheck class="w-6 h-6 md:w-8 md:h-8" />
                     <span class="text-base md:text-xl uppercase tracking-widest font-black">Entregar</span>
@@ -521,7 +522,7 @@ onUnmounted(() => {
 
             <!-- Items Detailed (Tactile Grid) -->
             <transition enter-active-class="animate-in active" leave-active-class="opacity-0 duration-200">
-              <div v-if="p.estado === EstadoPedido.PREPARANDO" class="mt-6 md:mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 border-t-2 border-white/5 pt-6 md:pt-10">
+              <div v-if="etapaCocina(p.estado, p.articulos_pedido || []) === EstadoPedido.PREPARANDO" class="mt-6 md:mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 border-t-2 border-white/5 pt-6 md:pt-10">
                 <div v-for="item in (p.articulos_pedido || [])" :key="item.id"
                      @click="toggleArticuloEstadoOptimistic(item)"
                      class="group/item p-4 md:p-6 rounded-2xl md:rounded-[2rem] border-2 transition-all duration-300 cursor-pointer flex items-center justify-between"
