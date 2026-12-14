@@ -25,6 +25,9 @@ def create_usuario(
         pin=get_password_hash(data.pin),
         activo=data.activo,
         sucursal_id=data.sucursal_id,
+        puede_cocina=data.puede_cocina,
+        puede_meseros=data.puede_meseros,
+        puede_caja=data.puede_caja,
     )
     db.add(usuario)
     db.commit()
@@ -98,6 +101,12 @@ def update_usuario(
         usuario.activo = update_data["activo"]
     if "sucursal_id" in update_data:
         usuario.sucursal_id = update_data["sucursal_id"]
+    if "puede_cocina" in update_data:
+        usuario.puede_cocina = update_data["puede_cocina"]
+    if "puede_meseros" in update_data:
+        usuario.puede_meseros = update_data["puede_meseros"]
+    if "puede_caja" in update_data:
+        usuario.puede_caja = update_data["puede_caja"]
     if update_data.get("pin"):
         usuario.pin = get_password_hash(update_data["pin"])
 

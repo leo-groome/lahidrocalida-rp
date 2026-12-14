@@ -199,12 +199,13 @@ function routeByRole() {
     return
   }
   switch (auth.role) {
-    case 'cajero': router.replace({ name: 'caja' }); break
-    case 'mesero': router.replace({ name: 'mesero' }); break
-    case 'cocina': router.replace({ name: 'kds-manager' }); break
+    // VAL-289: staff (mesero/cajero/cocina) llega al portal del personal, no
+    // directo a un módulo que ya podría no tener habilitado.
+    case 'cajero': case 'mesero': case 'cocina':
+      router.replace({ name: 'personal-hub' }); break
     case 'compras': router.replace({ name: 'registro-rapido' }); break
     case 'administrador': router.replace({ name: 'admin-hub' }); break
-    default: router.replace({ name: 'mesero' })
+    default: router.replace({ name: 'personal-hub' })
   }
 }
 

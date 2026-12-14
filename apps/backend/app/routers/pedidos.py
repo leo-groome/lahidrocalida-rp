@@ -19,7 +19,7 @@ from app.auth import (
     verificar_pin_admin,
 )
 from app.db.session import get_db
-from app.deps import require_roles
+from app.deps import accesos_efectivos, require_roles
 from app.domain.estados import TIPO_ORDEN_UBER, EstadoPedido, transicion_permitida
 from app.events import WsEvent, enqueue_event
 from app.models import ArticuloPedido, AutorizacionPin, Pedido, Platillo, Turno, Usuario
@@ -433,7 +433,7 @@ def list_pedidos(
             )
 
     # Filtro por sucursal según rol
-    if current_user.rol == "cajero":
+    if current_user.rol != "administrador":
         query = query.filter(Pedido.sucursal_id == current_user.sucursal_id)
 
     if estado:
@@ -456,7 +456,7 @@ def get_pedidos_pendientes_pago(
     query = _query_pedidos_eager(db).filter(Pedido.estado == "cuenta_solicitada")
 
     # Filtro por sucursal para cajeros
-    if current_user.rol == "cajero":
+    if current_user.rol != "administrador":
         query = query.filter(Pedido.sucursal_id == current_user.sucursal_id)
 
     # Ordenar por fecha de creación
@@ -481,7 +481,7 @@ def get_pedido(
     # Con auth: cajeros solo ven su sucursal
     if (
         current_user
-        and current_user.rol == "cajero"
+        and current_user.rol != "administrador"
         and pedido.sucursal_id != current_user.sucursal_id
     ):
         raise HTTPException(status_code=403, detail="No tienes permisos para ver este pedido")
@@ -1003,9 +1003,16 @@ async def update_pedido(
                 if data.estado == EstadoPedido.CANCELADO
                 else "cambio_estatus_manual"
             )
-        rol_transicion = "administrador" if data.cambio_manual else current_user.rol
-        if not transicion_permitida(
-            pedido.estado, data.estado, rol_transicion, tipo_orden=pedido.tipo_orden
+        # Accesos adicionales por módulo (VAL-289): un usuario con, por
+        # ejemplo, puede_caja=True pasa esta transición igual que un cajero,
+        # sin que su `rol` base cambie. Se prueba cada acceso efectivo, no
+        # solo el rol crudo.
+        roles_transicion = (
+            {"administrador"} if data.cambio_manual else accesos_efectivos(current_user)
+        )
+        if not any(
+            transicion_permitida(pedido.estado, data.estado, rol, tipo_orden=pedido.tipo_orden)
+            for rol in roles_transicion
         ):
             raise HTTPException(
                 status_code=403,

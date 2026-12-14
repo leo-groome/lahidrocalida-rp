@@ -135,8 +135,7 @@ const esBebida = (articulo: any) => {
 }
 
 const marcarBebidaEntregada = async (articuloId: number) => {
-  const rol = auth.user?.rol
-  if (rol !== 'mesero' && rol !== 'administrador') return
+  if (!auth.tieneAcceso('mesero')) return
 
   const ok = await pedidosStore.updateArticuloEstado(articuloId, 'entregado')
   if (ok) {
@@ -181,9 +180,9 @@ const checkIfMobile = () => {
   isMobile.value = window.innerWidth < 1024 // lg breakpoint
 }
 
-// Validar que el usuario tenga permisos
+// Validar que el usuario tenga permisos (rol base o acceso adicional VAL-289)
 onMounted(async () => {
-  if (!auth.isAuthenticated || !['mesero', 'administrador'].includes(auth.user?.rol || '')) {
+  if (!auth.isAuthenticated || !auth.tieneAcceso('mesero')) {
     router.replace({ name: 'login' })
     return
   }

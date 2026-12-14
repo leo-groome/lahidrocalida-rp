@@ -32,6 +32,17 @@ def test_mesero_no_puede_mandar_a_preparando(como_rol, seed, db_session):
     assert r.status_code == 403
 
 
+def test_mesero_con_acceso_adicional_a_cocina_si_puede(como_rol, seed, db_session):
+    """VAL-289: puede_cocina=True otorga el mismo paso que el rol 'cocina',
+    sin que el usuario deje de ser mesero."""
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    r = como_rol("mesero", puede_cocina=True).put(
+        f"/pedidos/{pedido.id}", json={"estado": "preparando"}
+    )
+    assert r.status_code == 200
+    assert r.json()["estado"] == "preparando"
+
+
 def test_pedido_pagado_no_admite_ninguna_transicion(como_rol, seed, db_session):
     """El bug que cierra 2.4: antes nada impedía reabrir un pedido ya pagado."""
     pedido = _crear_pedido_pendiente(db_session, seed)

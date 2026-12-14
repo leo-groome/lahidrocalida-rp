@@ -315,3 +315,17 @@ CFDI · inventario y stock (llega en el plan v2).
 **Colores corporativos:** `#00126D` (azul) · `#FDB700` (amarillo).
 
 **Puertos:** backend 8000 · frontend 5173 · print service 3001.
+
+
+### Portal del personal (VAL-289)
+
+Cocina, Meseros y Caja se autorizan por permisos independientes por usuario.
+La migración conserva el módulo asociado al rol de cada cuenta existente.
+Los administradores mantienen sus permisos; Caja no concede Administración.
+Las peticiones verifican permisos vigentes y WebSocket los vuelve a consultar
+antes de enviar eventos. Una cuenta sin módulos verá el aviso de acceso no configurado.
+
+En la base local usada durante el desarrollo se aplicó una versión anterior de
+la migración `d6e7f8a91930`; Alembic no repetirá su backfill modificado. Para
+validar la migración completa, usar una base de pruebas nueva desde la revisión
+anterior; no repetir el backfill sobre datos con permisos ya personalizados.

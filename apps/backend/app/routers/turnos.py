@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.auth import get_current_active_user
 from app.db.session import get_db
+from app.deps import accesos_efectivos
 from app.domain.estados import TIPO_ORDEN_UBER, EstadoPedido
 from app.models import Gasto, Pedido, Turno, TurnoDenominacion, Usuario
 from app.schemas import (
@@ -27,8 +28,11 @@ router = APIRouter(prefix="/turnos", tags=["turnos"])
 
 
 def _validar_permisos_turnos(usuario: Usuario):
-    """Validar que el usuario tenga permisos para gestionar turnos"""
-    if usuario.rol not in ["cajero", "administrador"]:
+    """Validar que el usuario tenga permisos para gestionar turnos.
+
+    Acceso efectivo (VAL-289): permiso de Caja o rol administrador.
+    """
+    if not (accesos_efectivos(usuario) & {"cajero", "administrador"}):
         raise HTTPException(
             status_code=403,
             detail="Solo cajeros y administradores pueden gestionar turnos",
@@ -58,13 +62,18 @@ def _validar_turno_existente(db: Session, turno_id: int, *, bloquear: bool = Fal
 
 
 def _validar_puede_editar_turno(usuario: Usuario, turno: Turno):
-    """Validar que el usuario pueda editar/cerrar el turno"""
-    # Administradores pueden editar cualquier turno
+    """Validar que el usuario pueda editar/cerrar el turno.
+
+    Administradores editan cualquier turno. Cualquier otro usuario con acceso
+    a Caja (rol cajero o puede_caja=True, ya filtrado en
+    `_validar_permisos_turnos`) solo el propio — antes este chequeo comparaba
+    contra `usuario.rol == "cajero"` literal, así que alguien con acceso
+    adicional (p. ej. mesero con puede_caja) pasaba sin el filtro de dueño.
+    """
     if usuario.rol == "administrador":
         return
 
-    # Cajeros solo pueden editar sus propios turnos
-    if usuario.rol == "cajero" and turno.usuario_id != usuario.id:
+    if turno.usuario_id != usuario.id:
         raise HTTPException(status_code=403, detail="Solo puedes gestionar tus propios turnos")
 
 
@@ -523,14 +532,14 @@ def listar_turnos(
         selectinload(Turno.sucursal),
     )
 
-    # Filtros para cajeros
-    if current_user.rol == "cajero":
+    # Filtros para no-administradores (cajero por rol, o acceso adicional a
+    # Caja vía puede_caja — ya validado en _validar_permisos_turnos). Antes
+    # comparaba contra rol=="cajero" literal: alguien con acceso adicional no
+    # caía en esta rama NI en la de administrador, y la consulta quedaba sin
+    # filtrar (todas las sucursales, todos los usuarios).
+    if current_user.rol != "administrador":
         query = query.filter(Turno.sucursal_id == current_user.sucursal_id)
-        if usuario_id and usuario_id != current_user.id:
-            # Cajeros solo pueden ver sus propios turnos
-            query = query.filter(Turno.usuario_id == current_user.id)
-        else:
-            query = query.filter(Turno.usuario_id == current_user.id)
+        query = query.filter(Turno.usuario_id == current_user.id)
 
     # Filtros opcionales para administradores o propios
     if current_user.rol == "administrador":
@@ -635,8 +644,9 @@ def obtener_turno(
 
     turno = _validar_turno_existente(db, turno_id)
 
-    # Validar permisos para ver este turno
-    if current_user.rol == "cajero":
+    # Validar permisos para ver este turno (no-administradores: solo el
+    # propio, sin importar si el acceso viene del rol o de un flag puede_caja)
+    if current_user.rol != "administrador":
         if turno.sucursal_id != current_user.sucursal_id or turno.usuario_id != current_user.id:
             raise HTTPException(status_code=403, detail="Solo puedes ver tus propios turnos")
 
@@ -852,8 +862,9 @@ def obtener_resumen_turno(
 
     turno = _validar_turno_existente(db, turno_id)
 
-    # Validar permisos para ver este turno
-    if current_user.rol == "cajero":
+    # Validar permisos para ver este turno (no-administradores: solo el
+    # propio, sin importar si el acceso viene del rol o de un flag puede_caja)
+    if current_user.rol != "administrador":
         if turno.sucursal_id != current_user.sucursal_id or turno.usuario_id != current_user.id:
             raise HTTPException(status_code=403, detail="Solo puedes ver tus propios turnos")
 

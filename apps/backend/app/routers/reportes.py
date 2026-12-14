@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_active_user
 from app.db.session import get_db
+from app.deps import accesos_efectivos
 from app.domain.estados import EstadoPedido
 from app.models import ArticuloPedido, Pedido, Platillo, Turno, Usuario
 from app.utils.timezone import MEXICO_TZ, get_mexico_now
@@ -35,7 +36,7 @@ def tickets_del_dia(
 
     user = cast(Any, current_user)
 
-    if user.rol not in ["cajero", "administrador"]:
+    if not (accesos_efectivos(user) & {"cajero", "administrador"}):
         raise HTTPException(status_code=403, detail="Solo cajeros y administradores")
 
     # Uber Eats entregado al repartidor entra a la auditoría con su hora de
@@ -104,7 +105,7 @@ def tickets_del_dia(
             )
         )
 
-    if user.rol == "cajero":
+    if user.rol != "administrador":
         query = query.filter(Pedido.sucursal_id == user.sucursal_id)
 
     rows = query.order_by(fecha_evento_expr.desc()).limit(limit).offset(offset).all()
@@ -152,7 +153,7 @@ def analytics_del_dia(
 
     user = cast(Any, current_user)
 
-    if user.rol not in ["cajero", "administrador"]:
+    if not (accesos_efectivos(user) & {"cajero", "administrador"}):
         raise HTTPException(status_code=403, detail="Solo cajeros y administradores")
 
     # Determinar filtro turno vs fecha

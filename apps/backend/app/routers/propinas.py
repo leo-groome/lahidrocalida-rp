@@ -60,7 +60,7 @@ def get_reporte_propinas(
     )
 
     # Filtro por sucursal para cajeros
-    if current_user.rol == "cajero":
+    if current_user.rol != "administrador":
         query = query.filter(Pedido.sucursal_id == current_user.sucursal_id)
 
     # Filtro por mesero si se especifica
@@ -153,7 +153,7 @@ def get_detalle_propinas(
     )
 
     # Filtro por sucursal para cajeros
-    if current_user.rol == "cajero":
+    if current_user.rol != "administrador":
         query = query.filter(Pedido.sucursal_id == current_user.sucursal_id)
 
     # Filtro por mesero si se especifica

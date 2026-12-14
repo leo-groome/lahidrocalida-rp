@@ -7,7 +7,9 @@ from app.websocket_manager import ConnectionInfo, WebSocketManager
 
 def _conn_kds(manager: WebSocketManager, user_id=1) -> ConnectionInfo:
     ws = AsyncMock()
-    conn = ConnectionInfo(websocket=ws, user_id=user_id, user_role="cocina", sucursal_id=1)
+    conn = ConnectionInfo(
+        websocket=ws, user_id=user_id, user_role="cocina", sucursal_id=1, authorized=lambda: True
+    )
     manager.connections["kds"].append(conn)
     return conn
 
@@ -41,7 +43,9 @@ async def test_otros_grupos_no_llevan_message_id():
     """Solo KDS trackea acuse — caja/mesero/admin reciben el mensaje normal."""
     manager = WebSocketManager()
     ws = AsyncMock()
-    conn = ConnectionInfo(websocket=ws, user_id=2, user_role="cajero", sucursal_id=1)
+    conn = ConnectionInfo(
+        websocket=ws, user_id=2, user_role="cajero", sucursal_id=1, authorized=lambda: True
+    )
     manager.connections["caja"].append(conn)
 
     await manager.notify_pedido_created({"id": 42, "sucursal_id": 1})
@@ -77,3 +81,15 @@ async def test_avisar_acks_vencidos_no_notifica_si_no_paso_el_timeout():
     await manager._avisar_acks_vencidos()
 
     assert conn.websocket.send_text.await_count == 0
+
+
+async def test_permiso_revocado_cierra_conexion_antes_del_evento():
+    manager = WebSocketManager()
+    conn = _conn_kds(manager)
+    conn.authorized = lambda: False
+
+    await manager.notify_pedido_created({"id": 42, "sucursal_id": 1})
+
+    conn.websocket.send_text.assert_not_awaited()
+    conn.websocket.close.assert_awaited_once_with(code=4003, reason="Acceso revocado")
+    assert conn not in manager.connections["kds"]

@@ -261,7 +261,8 @@ async function toggleArticuloEstadoOptimistic(articulo: any) {
 }
 
 onMounted(async () => {
-  if (!auth.isAuthenticated || !['cocina', 'administrador'].includes(auth.user?.rol || '')) {
+  // Rol base o acceso adicional habilitado (VAL-289)
+  if (!auth.isAuthenticated || !auth.tieneAcceso('cocina')) {
     router.replace({ name: 'login' })
     return
   }

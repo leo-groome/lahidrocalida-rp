@@ -12,6 +12,10 @@ class UsuarioBase(BaseModel):
     rol: str
     activo: bool = True
     sucursal_id: int
+    # Permisos independientes del portal del personal (VAL-289).
+    puede_cocina: bool = False
+    puede_meseros: bool = False
+    puede_caja: bool = False
 
 
 class UsuarioCreate(UsuarioBase):
@@ -24,6 +28,9 @@ class UsuarioUpdate(BaseModel):
     activo: Optional[bool] = None
     sucursal_id: Optional[int] = None
     pin: Optional[str] = None  # PIN opcional para updates
+    puede_cocina: Optional[bool] = None
+    puede_meseros: Optional[bool] = None
+    puede_caja: Optional[bool] = None
 
 
 class UsuarioResponse(UsuarioBase):

@@ -85,7 +85,7 @@ const estadoOptions: Array<{ value: PedidoResponse['estado']; label: string }> =
   { value: 'dividido', label: 'Dividido' }
 ]
 
-const canManualChangeEstado = computed(() => ['administrador', 'cajero'].includes(auth.user?.rol ?? ''))
+const canManualChangeEstado = computed(() => auth.tieneAcceso('caja'))
 
 const getArticuloEstadoLabel = (estadoItem: string) => {
   const labels: Record<string, string> = {
@@ -130,13 +130,13 @@ const splitMontoInput = ref<string>('')
 const MAX_SPLIT_CUENTAS = 5
 
 const canSplitSelectedPedido = computed(() => {
-  if (!['administrador', 'cajero'].includes(auth.user?.rol ?? '')) return false
+  if (!auth.tieneAcceso('caja')) return false
   if (!selectedPedido.value) return false
   return ['entregado', 'cuenta_solicitada'].includes(selectedPedido.value.estado)
 })
 
 const canSplitDetailsPedido = computed(() => {
-  if (!['administrador', 'cajero'].includes(auth.user?.rol ?? '')) return false
+  if (!auth.tieneAcceso('caja')) return false
   if (!selectedPedidoDetails.value) return false
   return ['entregado', 'cuenta_solicitada'].includes(selectedPedidoDetails.value.estado)
 })
@@ -357,9 +357,9 @@ const handlePedidoEstadoChangedEvent = async (data: any) => {
 let timer: number | undefined
 let timerTurno: number | undefined
 
-// Validar que el usuario tenga permisos
+// Validar que el usuario tenga permisos (rol base o acceso adicional VAL-289)
 onMounted(async () => {
-  if (!auth.isAuthenticated || !['cajero', 'administrador'].includes(auth.user?.rol || '')) {
+  if (!auth.isAuthenticated || !auth.tieneAcceso('caja')) {
     router.replace({ name: 'login' })
     return
   }

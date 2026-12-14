@@ -101,7 +101,14 @@ def seed(db_session):
     db_session.add(sucursal)
     db_session.flush()
 
-    usuario = Usuario(nombre="Leo", pin="x", rol="mesero", sucursal_id=sucursal.id, activo=True)
+    usuario = Usuario(
+        nombre="Leo",
+        pin="x",
+        rol="mesero",
+        sucursal_id=sucursal.id,
+        activo=True,
+        puede_meseros=True,
+    )
     db_session.add(usuario)
     db_session.flush()
 
@@ -197,6 +204,11 @@ def como_rol(client, seed):
     """
 
     def _como(rol: str, **campos) -> TestClient:
+        flag = {"cajero": "puede_caja", "cocina": "puede_cocina", "mesero": "puede_meseros"}.get(
+            rol
+        )
+        if flag:
+            campos.setdefault(flag, True)
         usuario = Usuario(
             id=campos.pop("id", 999),
             nombre=campos.pop("nombre", rol.capitalize()),

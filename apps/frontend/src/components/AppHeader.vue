@@ -42,8 +42,8 @@
           <div class="hidden xs:block h-6 sm:h-8 w-px bg-slate-200"></div>
 
           <button
-            v-if="auth.role === 'administrador'"
-            @click="router.push({ name: 'admin-hub' })"
+            v-if="hubDestino"
+            @click="router.push({ name: hubDestino })"
             class="flex items-center gap-1 text-slate-400 hover:text-blue-600 font-black text-[10px] uppercase tracking-widest transition-all duration-300"
           >
             <Grid2X2 class="w-4 h-4" />
@@ -82,6 +82,15 @@ const props = defineProps<Props>()
 
 const router = useRouter()
 const auth = useAuthStore()
+
+// Botón "Áreas": vuelve al hub correspondiente sin cerrar sesión ni usar PIN
+// de admin (VAL-289). Administrador va al Admin Hub; staff (mesero/cajero/
+// cocina) al portal del personal. Compras no tiene hub propio hoy.
+const hubDestino = computed<string | null>(() => {
+  if (auth.role === 'administrador') return 'admin-hub'
+  if (auth.role === 'mesero' || auth.role === 'cajero' || auth.role === 'cocina') return 'personal-hub'
+  return null
+})
 
 const connectionBadge = computed(() => {
   switch (websocketService.connectionStatus.value) {

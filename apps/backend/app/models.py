@@ -54,6 +54,11 @@ class Usuario(Base):
     # Revocación selectiva de sesiones: un JWT con `iat` anterior a este valor
     # se rechaza en get_current_user, aunque no haya expirado todavía.
     sesiones_validas_desde = Column(DateTime(timezone=True), nullable=True)
+    # Permisos independientes del portal del personal (VAL-289).
+    # La migración conserva el acceso previamente asignado por rol.
+    puede_cocina = Column(Boolean, nullable=False, default=False)
+    puede_meseros = Column(Boolean, nullable=False, default=False)
+    puede_caja = Column(Boolean, nullable=False, default=False)
 
     # Relaciones
     sucursal = relationship("Sucursal", back_populates="usuarios")

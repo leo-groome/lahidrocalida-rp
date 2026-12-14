@@ -3,7 +3,7 @@ import json
 import logging
 import time
 import uuid
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from fastapi import WebSocket
 
@@ -19,8 +19,16 @@ ACK_TIMEOUT_SECONDS = 60
 
 
 class ConnectionInfo:
-    def __init__(self, websocket: WebSocket, user_id: int, user_role: str, sucursal_id: int):
+    def __init__(
+        self,
+        websocket: WebSocket,
+        user_id: int,
+        user_role: str,
+        sucursal_id: int,
+        authorized: Callable[[], bool],
+    ):
         self.websocket = websocket
+        self.authorized = authorized
         self.user_id = user_id
         self.user_role = user_role
         self.sucursal_id = sucursal_id
@@ -41,21 +49,6 @@ class WebSocketManager:
             "mesero": [],  # Waiters
             "admin": [],  # Administrators (receive all updates)
         }
-
-        # Mapeo de roles a grupos permitidos
-        self.role_to_groups = {
-            "cocina": ["kds"],
-            "cajero": ["caja"],
-            "mesero": ["mesero"],
-            "administrador": ["kds", "caja", "mesero", "admin"],
-            # Dispositivo KDS autenticado con token de larga duración (no un
-            # usuario): solo lectura, solo grupo kds.
-            "kds_device": ["kds"],
-        }
-
-    def _get_allowed_groups(self, user_role: str) -> List[str]:
-        """Obtiene los grupos permitidos para un rol específico"""
-        return self.role_to_groups.get(user_role, [])
 
     def update_last_ping(self, websocket: WebSocket):
         """Actualiza el timestamp del último ping recibido para una conexión"""
@@ -125,7 +118,14 @@ class WebSocketManager:
                 )
 
     async def connect(
-        self, websocket: WebSocket, client_type: str, user_id: int, user_role: str, sucursal_id: int
+        self,
+        websocket: WebSocket,
+        client_type: str,
+        user_id: int,
+        user_role: str,
+        sucursal_id: int,
+        allowed_groups: List[str],
+        authorized: Callable[[], bool],
     ):
         """Registrar un cliente WebSocket ya aceptado y autenticado.
 
@@ -133,15 +133,18 @@ class WebSocketManager:
         se acepta antes de autenticar porque el token llega como primer mensaje
         de la conexión (ver `websocket_routes.websocket_endpoint`), no en el
         query string. Este método NO acepta la conexión.
+
+        `allowed_groups`: grupos (kds/caja/mesero/admin) que el caller ya
+        calculó para este usuario — incluye accesos adicionales por módulo
+        (VAL-289: puede_cocina/puede_meseros/puede_caja), no solo el rol
+        crudo. Ver `websocket_routes.get_identity_from_token`.
         """
         try:
-            # Validar que el rol tiene permisos para este tipo de cliente
-            allowed_groups = self._get_allowed_groups(user_role)
             if client_type not in allowed_groups:
                 await websocket.close(code=4003, reason="Unauthorized for this client type")
                 return False
 
-            connection_info = ConnectionInfo(websocket, user_id, user_role, sucursal_id)
+            connection_info = ConnectionInfo(websocket, user_id, user_role, sucursal_id, authorized)
             self.connections[client_type].append(connection_info)
 
             logger.info(
@@ -174,6 +177,10 @@ class WebSocketManager:
     async def _send_to_connection(self, connection: ConnectionInfo, message: dict):
         """Enviar mensaje a una conexión específica"""
         try:
+            if not connection.authorized():
+                await connection.websocket.close(code=4003, reason="Acceso revocado")
+                await self.disconnect(connection.websocket)
+                return False
             await connection.websocket.send_text(json.dumps(message))
             return True
         except Exception as e:
