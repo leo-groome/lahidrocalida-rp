@@ -319,6 +319,14 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <button
+            type="button"
+            class="rounded-xl border border-white/20 px-4 py-3 text-xs font-black uppercase tracking-wider text-white hover:bg-white/10"
+            @click="router.push({ name: auth.role === 'administrador' ? 'admin-hub' : 'personal-hub' })"
+          >
+            Áreas
+          </button>
+
           <!-- Navigation Tabs -->
           <div class="flex w-full md:w-auto bg-black/40 p-1 rounded-2xl border border-white/10 shadow-inner">
             <button

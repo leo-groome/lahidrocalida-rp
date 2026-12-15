@@ -329,3 +329,9 @@ En la base local usada durante el desarrollo se aplicó una versión anterior de
 la migración `d6e7f8a91930`; Alembic no repetirá su backfill modificado. Para
 validar la migración completa, usar una base de pruebas nueva desde la revisión
 anterior; no repetir el backfill sobre datos con permisos ya personalizados.
+
+La migración se verificó sobre una copia aislada de la base local: las 18
+cuentas conservaron todos sus datos previos y los permisos correspondientes a
+su rol. Antes de promover a producción, verificar la revisión Alembic y los
+roles existentes en esa base, y contar con una copia recuperable. El downgrade
+elimina las tres columnas y, por tanto, los accesos personalizados nuevos.
