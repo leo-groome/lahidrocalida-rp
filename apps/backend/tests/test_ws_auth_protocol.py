@@ -99,3 +99,59 @@ def test_ws_revocado_no_recibe_eventos(client, db_session, seed):
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_text()
         assert exc.value.code == 4003
+
+
+def test_ws_rechaza_jornada_anterior_al_conectar(client, seed):
+    from jose import jwt
+
+    token = jwt.encode(
+        {"sub": str(seed["usuario"].id), "jornada": "2000-01-01"},
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM,
+    )
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with client.websocket_connect("/ws/mesero") as ws:
+            ws.send_text(json.dumps({"type": "auth", "token": token}))
+            ws.receive_text()
+    assert exc.value.code == 4001
+
+
+def test_ws_cierra_sesion_revocada_ya_conectada(client, db_session, seed):
+    from datetime import timedelta
+
+    from app.auth import create_access_token
+    from app.utils.timezone import get_mexico_now
+
+    user = seed["usuario"]
+    token = create_access_token({"sub": str(user.id)})
+    with client.websocket_connect("/ws/mesero") as ws:
+        ws.send_text(json.dumps({"type": "auth", "token": token}))
+        assert json.loads(ws.receive_text())["type"] == "connection_established"
+        user.sesiones_validas_desde = get_mexico_now() + timedelta(seconds=5)
+        db_session.commit()
+        ws.send_text(json.dumps({"type": "ping"}))
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 4003
+
+
+def test_ws_cierra_dispositivo_kds_revocado(client, db_session, seed):
+    from app.auth import KDS_DEVICE_TOKEN_PREFIX, hash_kds_device_token
+    from app.models import KdsDevice
+    from app.utils.timezone import get_mexico_now
+
+    token = KDS_DEVICE_TOKEN_PREFIX + "test-token"
+    device = KdsDevice(
+        nombre="Pantalla", sucursal_id=seed["sucursal"].id, token_hash=hash_kds_device_token(token)
+    )
+    db_session.add(device)
+    db_session.commit()
+    with client.websocket_connect("/ws/kds") as ws:
+        ws.send_text(json.dumps({"type": "auth", "token": token}))
+        assert json.loads(ws.receive_text())["type"] == "connection_established"
+        device.revocado_en = get_mexico_now()
+        db_session.commit()
+        ws.send_text(json.dumps({"type": "ping"}))
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 4003

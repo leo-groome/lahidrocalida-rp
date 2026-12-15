@@ -6,6 +6,7 @@ import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 
 from fastapi import WebSocket
+from starlette.concurrency import run_in_threadpool
 
 from app.utils.timezone import get_mexico_now
 
@@ -177,7 +178,7 @@ class WebSocketManager:
     async def _send_to_connection(self, connection: ConnectionInfo, message: dict):
         """Enviar mensaje a una conexión específica"""
         try:
-            if not connection.authorized():
+            if not await run_in_threadpool(connection.authorized):
                 await connection.websocket.close(code=4003, reason="Acceso revocado")
                 await self.disconnect(connection.websocket)
                 return False

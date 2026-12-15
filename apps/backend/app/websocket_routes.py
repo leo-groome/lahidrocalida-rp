@@ -4,11 +4,10 @@ import logging
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from jose import JWTError, jwt
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from app.auth import KDS_DEVICE_TOKEN_PREFIX, _resolve_kds_device
-from app.core.config import settings
+from app.auth import KDS_DEVICE_TOKEN_PREFIX, _resolve_kds_device, _resolve_user_from_token
 from app.db.session import get_db
 from app.deps import accesos_efectivos, require_roles
 from app.models import Usuario
@@ -48,28 +47,10 @@ class WsIdentity:
 
 async def get_user_from_token(token: str, db: Session) -> Usuario:
     """Validar token JWT y obtener usuario para WebSocket"""
-    try:
-        # Decodificar el token JWT usando la misma lógica que auth.py
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        usuario_id: int = payload.get("sub")
-
-        if not usuario_id:
-            raise HTTPException(status_code=401, detail="Invalid token: no user ID")
-
-        # Buscar usuario en la base de datos
-        user = db.query(Usuario).filter(Usuario.id == usuario_id, Usuario.activo == True).first()
-
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found or inactive")
-
-        return user
-
-    except JWTError as e:
-        logger.error(f"JWT Error validating WebSocket token: {e}")
-        raise HTTPException(status_code=401, detail="Invalid token")
-    except Exception as e:
-        logger.error(f"Error validating WebSocket token: {e}")
+    user = _resolve_user_from_token(token, db)
+    if not user or not user.activo:
         raise HTTPException(status_code=401, detail="Invalid authentication")
+    return user
 
 
 async def get_identity_from_token(token: str, client_type: str, db: Session) -> WsIdentity:
@@ -174,10 +155,15 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
         # Se consulta nuevamente la BD antes de cada evento, incluso si la
         # revocación ocurrió en otro proceso del servidor.
         def authorized() -> bool:
-            if identity.user_role == "kds_device":
-                return True
             with Session(bind=db.get_bind()) as check_db:
-                user = check_db.get(Usuario, identity.user_id)
+                if identity.user_role == "kds_device":
+                    device = _resolve_kds_device(token, check_db)
+                    return bool(
+                        device
+                        and -device.id == identity.user_id
+                        and device.sucursal_id == identity.sucursal_id
+                    )
+                user = _resolve_user_from_token(token, check_db)
                 return bool(
                     user
                     and user.activo
@@ -204,6 +190,16 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
             while True:
                 # Recibir mensajes del cliente (principalmente para heartbeat)
                 data = await websocket.receive_text()
+
+                # Revalidar también conexiones silenciosas que solo envían ping.
+                try:
+                    permitted = await run_in_threadpool(authorized)
+                except Exception:
+                    logger.exception("No se pudo verificar el acceso WebSocket")
+                    permitted = False
+                if not permitted:
+                    await websocket.close(code=4003, reason="Acceso revocado")
+                    break
 
                 # Procesar mensajes especiales
                 try:
