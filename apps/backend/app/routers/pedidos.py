@@ -966,6 +966,19 @@ async def update_pedido(
     if current_user.rol != "administrador" and pedido.sucursal_id != current_user.sucursal_id:
         raise HTTPException(status_code=403, detail="No tienes permisos para modificar este pedido")
 
+    accesos = accesos_efectivos(current_user)
+    # El PIN no sustituye el permiso operativo para acciones financieras.
+    cambia_pago = any(
+        value is not None
+        for value in (data.metodo_pago, data.propina_efectivo, data.propina_tarjeta)
+    )
+    if (cambia_pago or data.cambio_manual) and not accesos.intersection(
+        {"cajero", "administrador"}
+    ):
+        raise HTTPException(status_code=403, detail="Se requiere acceso a Caja")
+    if not accesos.intersection({"mesero", "cocina", "cajero", "administrador"}):
+        raise HTTPException(status_code=403, detail="No tienes acceso para modificar pedidos")
+
     # Estado inválido (fuera del vocabulario) antes de evaluar la transición.
     if data.estado not in set(EstadoPedido):
         raise HTTPException(
@@ -1007,9 +1020,7 @@ async def update_pedido(
         # ejemplo, puede_caja=True pasa esta transición igual que un cajero,
         # sin que su `rol` base cambie. Se prueba cada acceso efectivo, no
         # solo el rol crudo.
-        roles_transicion = (
-            {"administrador"} if data.cambio_manual else accesos_efectivos(current_user)
-        )
+        roles_transicion = {"administrador"} if data.cambio_manual else accesos
         if not any(
             transicion_permitida(pedido.estado, data.estado, rol, tipo_orden=pedido.tipo_orden)
             for rol in roles_transicion
@@ -1065,7 +1076,7 @@ async def update_pedido(
     # Uber Eats entregado al repartidor: no hay cobro en Caja. fecha_pago guarda
     # la hora de entrega y turno_id ubica el pedido en el corte del turno
     # (bloque "Uber Eats" aparte, fuera del efectivo esperado).
-    if data.estado == EstadoPedido.ENTREGADO_REPARTIDOR:
+    if old_estado != data.estado and data.estado == EstadoPedido.ENTREGADO_REPARTIDOR:
         # Pedido que sale del flujo de cobro: queda rastro de quién lo marcó
         # para poder conciliar contra el depósito de Uber.
         logger.info(
@@ -1094,13 +1105,13 @@ async def update_pedido(
 
     # Si el pedido se marca como "listo", marcar todos los artículos como "listo"
     # EXCEPTO aquellos que ya están "entregado" (bebidas)
-    if data.estado == "listo":
+    if old_estado != data.estado and data.estado == "listo":
         for articulo in pedido.articulos_pedido:
             if articulo.estado_item not in ["listo", "entregado"]:
                 articulo.estado_item = "listo"
 
     # Si el pedido se marca como "entregado", marcar todos los artículos como "entregado"
-    if data.estado == "entregado":
+    if old_estado != data.estado and data.estado == "entregado":
         for articulo in pedido.articulos_pedido:
             if articulo.estado_item != "entregado":
                 articulo.estado_item = "entregado"

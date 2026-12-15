@@ -203,3 +203,69 @@ def test_cambio_manual_no_reabre_pedido_terminal(como_rol, seed, db_session, adm
         json={"estado": "pendiente", "cambio_manual": True, "pin_autorizacion": admin_pin["pin"]},
     )
     assert r.status_code == 403
+
+
+def test_sesion_sin_modulos_no_puede_modificar_pago(como_rol, seed, db_session):
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    response = como_rol("mesero", puede_meseros=False).put(
+        f"/pedidos/{pedido.id}",
+        json={"estado": "pendiente", "metodo_pago": "tarjeta", "propina_tarjeta": 50},
+    )
+    assert response.status_code == 403
+    db_session.refresh(pedido)
+    assert pedido.metodo_pago is None
+    assert not pedido.propina_tarjeta
+
+
+def test_sin_caja_no_puede_override_con_pin(como_rol, seed, db_session, admin_pin):
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    response = como_rol("mesero").put(
+        f"/pedidos/{pedido.id}",
+        json={"estado": "listo", "cambio_manual": True, "pin_autorizacion": admin_pin["pin"]},
+    )
+    assert response.status_code == 403
+    db_session.refresh(pedido)
+    assert pedido.estado == "pendiente"
+
+
+def test_cocina_no_puede_modificar_propina_en_transicion(como_rol, seed, db_session):
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    response = como_rol("cocina").put(
+        f"/pedidos/{pedido.id}",
+        json={"estado": "preparando", "propina_efectivo": 50},
+    )
+    assert response.status_code == 403
+    db_session.refresh(pedido)
+    assert pedido.estado == "pendiente"
+    assert not pedido.propina_efectivo
+
+
+def test_caja_puede_actualizar_pago_sin_cambiar_estado(como_rol, seed, db_session):
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    response = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}",
+        json={"estado": "pendiente", "metodo_pago": "tarjeta", "propina_tarjeta": 20},
+    )
+    assert response.status_code == 200
+    assert response.json()["metodo_pago"] == "tarjeta"
+    assert float(response.json()["propina_tarjeta"]) == 20
+
+
+def test_repetir_estado_no_entrega_articulos(como_rol, seed, db_session):
+    from app.models import ArticuloPedido
+
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    pedido.estado = "entregado"
+    articulo = ArticuloPedido(
+        pedido_id=pedido.id,
+        platillo_id=seed["platillos"][0].id,
+        cantidad=1,
+        precio_cobrado=100,
+        estado_item="pendiente",
+    )
+    db_session.add(articulo)
+    db_session.commit()
+    response = como_rol("mesero").put(f"/pedidos/{pedido.id}", json={"estado": "entregado"})
+    assert response.status_code == 200
+    db_session.refresh(articulo)
+    assert articulo.estado_item == "pendiente"
