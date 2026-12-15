@@ -204,11 +204,14 @@ class WebSocketManager:
         if client_type not in self.connections:
             return
 
+        if sucursal_id is None:
+            logger.warning("Evento %s omitido: falta sucursal", message.get("type"))
+            return
+
         connections = self.connections[client_type]
 
         # Filtrar por sucursal si se especifica
-        if sucursal_id is not None:
-            connections = [conn for conn in connections if conn.sucursal_id == sucursal_id]
+        connections = [conn for conn in connections if conn.sucursal_id == sucursal_id]
 
         if not connections:
             return
@@ -283,6 +286,10 @@ class WebSocketManager:
             **message,
             "data": {**message["data"], "pedido": self._pedido_operativo(pedido_data)},
         }
+        if pedido_data.get("estado") in {"pagado", "cancelado", "dividido", "entregado_repartidor"}:
+            minimo = {"id": pedido_data.get("id"), "estado": pedido_data["estado"]}
+            message = {**message, "data": {**message["data"], "pedido": minimo}}
+            operativo = message
 
         # Notificar a KDS (cocina ve nuevos pedidos)
         await self._broadcast_to_group(
@@ -354,6 +361,9 @@ class WebSocketManager:
             # Notificar a todos para que retiren el pedido original
             await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
+        elif nuevo_estado == "entregado_repartidor":
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
+
         # Siempre notificar a administradores
         await self._broadcast_to_group("admin", message, sucursal_id)
 
@@ -398,6 +408,9 @@ class WebSocketManager:
 
     async def notify_print_ticket(self, pedido_data: dict):
         """Notificar solicitud de impresión manual de ticket"""
+        if pedido_data.get("sucursal_id") is None:
+            logger.warning("Ticket omitido: falta sucursal para aislar el evento")
+            return
         message = {
             "type": "print_ticket",
             "data": {

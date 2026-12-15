@@ -13,6 +13,8 @@ vi.mock('@/services/websocket', () => ({
 }))
 vi.mock('@/services/offlineQueue', () => ({ enviarOEncolar: vi.fn() }))
 
+import { api } from '@/api/client'
+import { websocketService } from '@/services/websocket'
 import { usePedidosStore } from './pedidos'
 import type { PedidoResponse } from '@/types'
 
@@ -76,5 +78,74 @@ describe('pedidosKDS (VAL-292)', () => {
     const [p] = store.pedidosKDS
     const pendientesOPreparando = (p.articulos_pedido || []).filter(a => a.estado_item !== 'entregado')
     expect(pendientesOPreparando).toHaveLength(0)
+  })
+})
+
+describe('WebSocket operativo en Mesero y eventos terminales', () => {
+  it('en mesero preserva total y precio_cobrado ante eventos WS operativos sin importes', async () => {
+    const handlers: Record<string, (data: any) => void> = {}
+    vi.mocked(websocketService.on).mockImplementation((event: string, cb: any) => {
+      handlers[event] = cb
+    })
+    vi.mocked(websocketService.connect).mockResolvedValue(true)
+    vi.mocked(api.get).mockResolvedValue({
+      data: [
+        pedido({
+          id: 10,
+          total: 120,
+          estado: 'preparando',
+          articulos_pedido: [
+            { id: 101, pedido_id: 10, platillo_id: 1, cantidad: 2, precio_cobrado: 120, estado_item: 'listo' } as any,
+          ],
+        }),
+      ],
+    } as any)
+
+    const store = usePedidosStore()
+    store.pedidos = [
+      pedido({
+        id: 10,
+        total: 120,
+        estado: 'pendiente',
+        articulos_pedido: [
+          { id: 101, pedido_id: 10, platillo_id: 1, cantidad: 2, precio_cobrado: 120, estado_item: 'pendiente' } as any,
+        ],
+      }),
+    ]
+
+    await store.initWebSocket('mesero')
+
+    // Evento articulo_estado_changed sin precio_cobrado no debe borrar el precio local
+    handlers['articulo_estado_changed']({
+      pedido_id: 10,
+      articulo_id: 101,
+      nuevo_estado: 'listo',
+      pedido: {
+        id: 10,
+        estado: 'preparando',
+        articulos_pedido: [{ id: 101, estado_item: 'listo' }],
+      },
+    })
+    expect(store.pedidos[0].articulos_pedido[0].estado_item).toBe('listo')
+    expect(store.pedidos[0].articulos_pedido[0].precio_cobrado).toBe(120)
+    expect(store.pedidos[0].total).toBe(120)
+
+    // Evento pedido_estado_changed no terminal dispara resync REST sin poner total en undefined
+    handlers['pedido_estado_changed']({
+      pedido_id: 10,
+      nuevo_estado: 'preparando',
+      pedido: { id: 10, estado: 'preparando', articulos_pedido: [{ id: 101, estado_item: 'listo' }] },
+    })
+    expect(store.pedidos[0].estado).toBe('preparando')
+    expect(store.pedidos[0].total).toBe(120)
+    expect(api.get).toHaveBeenCalledWith('/pedidos')
+
+    // Evento terminal para pedido inexistente no inserta tarjeta vacía
+    handlers['pedido_estado_changed']({
+      pedido_id: 999,
+      nuevo_estado: 'pagado',
+      pedido: { id: 999, estado: 'pagado' },
+    })
+    expect(store.pedidos.find(p => p.id === 999)).toBeUndefined()
   })
 })

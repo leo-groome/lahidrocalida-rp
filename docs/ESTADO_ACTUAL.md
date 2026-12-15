@@ -341,8 +341,24 @@ temporal de diez minutos vinculada a la sesión. Las migraciones del portal ahor
 incluyen `e7f809ba2041`, que crea la tabla de autorizaciones temporales. El
 arqueo y el cierre de turno siguen usando el resumen operativo de turnos.
 
-En el PR 36, las cuentas de Compras también acceden al
-portal de personal y conservan Registro rápido. El detalle REST de pedidos
-reconoce dispositivos KDS, rechaza tokens inválidos o revocados y limita cada
-dispositivo a su sucursal. Sigue existiendo acceso KDS legado sin credenciales:
-retirarlo requiere inventariar y migrar las pantallas según VAL-294.
+En el PR 36, las cuentas de Compras también acceden al portal de personal y
+conservan Registro rápido. Los cambios propuestos para KDS exigen credencial de
+usuario o dispositivo en listado y detalle de pedidos; los dispositivos solo
+reciben el DTO operativo de su sucursal. La activación se hace introduciendo la
+credencial en pantalla, no en la URL. Antes de desplegar, inventariar pantallas,
+aprovisionar y probar cada una con un token propio, validar REST y WebSocket,
+polling, revocación, reinicio y caché PWA, y coordinar una ventana con Cocina.
+La retirada del acceso legado afectará pantallas no migradas (VAL-294); no
+promover estos cambios hasta terminar ese inventario y validación. Una reversión
+debe conservar autenticación y aislamiento, sin reabrir acceso público global.
+
+Política acordada para Caja: sin PIN, el cajero solo consulta el efectivo
+necesario para el arqueo. El resumen operativo omite comandas e importes Uber;
+el detalle requiere el grant temporal de analíticas asociado a la sesión.
+Las respuestas de turno no incluyen ventas ni cantidad Uber; el detalle
+autorizado se consulta en `GET /turnos/{id}/resumen/detallado`.
+
+Los eventos de impresión requieren sucursal. El canal compartido de Caja no
+difunde tickets finales: la impresión de históricos debe realizarla el cliente
+autorizado tras obtener el pedido con el grant de analíticas. Validar el servicio
+de impresión específico de cada instalación antes de desplegar.

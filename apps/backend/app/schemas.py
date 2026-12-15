@@ -181,6 +181,33 @@ class ArticuloPedidoResponse(ArticuloPedidoBase):
         from_attributes = True
 
 
+class PlatilloKds(BaseModel):
+    id: int
+    nombre: str
+    categoria: str
+    kds_name: Optional[str] = None
+
+
+class ArticuloKds(BaseModel):
+    id: int
+    platillo_id: int
+    cantidad: int
+    modificaciones: Optional[str] = None
+    estado_item: str
+    platillo: PlatilloKds
+
+
+class PedidoKds(BaseModel):
+    id: int
+    numero_display: str
+    mesa: Optional[str] = None
+    estado: str
+    tipo_orden: str
+    sucursal_id: int
+    fecha_creacion: datetime
+    articulos_pedido: List[ArticuloKds]
+
+
 class PedidoBase(BaseModel):
     numero_display: str
     nombre_cliente: Optional[str] = None

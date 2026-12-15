@@ -64,7 +64,7 @@ api.interceptors.response.use(
   async (error) => {
     if (error.response?.status === 401) {
       const url: string = error.config?.url ?? ''
-      if (!isCredentialEndpoint(url)) {
+      if (!isCredentialEndpoint(url) && localStorage.getItem('token')) {
         const { useAuthStore } = await import('../stores/auth')
         useAuthStore().expireSession()
       }

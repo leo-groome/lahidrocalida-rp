@@ -4,7 +4,7 @@ import { parseSafeDate } from '@/utils/dateUtils'
 import { useAuthStore } from '../stores/auth'
 import { usePedidosStore } from '../stores/pedidos'
 import { websocketService } from '@/services/websocket'
-import { captureKdsDeviceTokenFromUrl } from '@/services/kdsDevice'
+import { setKdsDeviceToken } from '@/services/kdsDevice'
 import { EstadoPedido, EstadoArticuloPedido, esBebida } from '@/constants/estados'
 import { useRouter } from 'vue-router'
 import {
@@ -20,6 +20,20 @@ import {
 const auth = useAuthStore()
 const router = useRouter()
 const pedidosStore = usePedidosStore()
+const credencial = ref('')
+const credencialError = ref('')
+
+function activarPantalla() {
+  const token = credencial.value.trim()
+  if (!token.startsWith('kdsdev_')) {
+    credencialError.value = 'La credencial debe comenzar con kdsdev_.'
+    return
+  }
+  credencialError.value = ''
+  setKdsDeviceToken(token)
+  credencial.value = ''
+  window.location.reload()
+}
 
 // Ref que actualiza cada segundo — todo cálculo de tiempo lo usa directamente
 const ahora = ref(new Date())
@@ -157,7 +171,11 @@ function ordenarArticulosPorEstado(articulos: any[]) {
 
 onMounted(async () => {
   try {
-    captureKdsDeviceTokenFromUrl()
+    // Los enlaces antiguos incluían la credencial en el fragmento; retirarlo
+    // sin usarlo y pedir reprovisión por el formulario.
+    if (new URLSearchParams(window.location.hash.slice(1)).has('device')) {
+      history.replaceState({}, '', `${location.pathname}${location.search}`)
+    }
     await pedidosStore.loadInitialData()
     await pedidosStore.initWebSocket('kds')
 
@@ -208,8 +226,22 @@ const handleReconnectClick = async () => {
       <span v-if="websocketService.connectionStatus.value !== 'connected'">Reconectando</span>
     </div>
 
+    <!-- Un fallo REST no debe parecer una cocina sin pedidos. -->
+    <div v-if="pedidosStore.error" role="alert" class="min-h-screen flex items-center justify-center p-8 text-center">
+      <div>
+        <h1 class="text-3xl font-black text-red-300">No se pueden cargar las comandas</h1>
+        <p class="mt-4 text-xl">Verifica la conexión y que esta pantalla tenga una credencial KDS vigente.</p>
+        <p class="mt-2 text-zinc-300">Solicita a Administración la activación o renovación del dispositivo.</p>
+        <form class="mt-6 flex flex-col gap-3" @submit.prevent="activarPantalla">
+          <label for="kds-credencial" class="text-sm">Credencial de esta pantalla</label>
+          <input id="kds-credencial" v-model="credencial" type="password" autocomplete="off" class="rounded-lg bg-white p-3 text-black" />
+          <p v-if="credencialError" class="text-sm text-amber-300 font-semibold">{{ credencialError }}</p>
+          <button type="submit" class="rounded-lg bg-blue-600 p-3 font-bold">Activar pantalla</button>
+        </form>
+      </div>
+    </div>
     <!-- Grid de Comandas -->
-    <div class="h-screen overflow-y-auto custom-scrollbar pb-2">
+    <div v-else class="h-screen overflow-y-auto custom-scrollbar pb-2">
       <transition-group
         tag="div"
         name="list"
@@ -247,7 +279,7 @@ const handleReconnectClick = async () => {
                   densityMode === 'comfy' ? 'text-8xl md:text-9xl' :
                   densityMode === 'normal' ? 'text-6xl md:text-7xl' : 'text-5xl md:text-6xl'
                 ]">
-              {{ p.mesa || p.nombre_cliente || '?' }}
+              {{ p.mesa || `#${p.numero_display}` }}
             </h2>
             <div class="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-black text-sm"
                  :class="[getTiempoBadgeClass(p.fecha_creacion)]">
@@ -319,7 +351,7 @@ const handleReconnectClick = async () => {
     </div>
 
     <!-- Estado vacío -->
-    <div v-else-if="todasLasComandas.length === 0" class="fixed inset-0 flex flex-col items-center justify-center">
+    <div v-else-if="!pedidosStore.error && todasLasComandas.length === 0" class="fixed inset-0 flex flex-col items-center justify-center">
       <CheckCircle class="w-40 h-40 text-green-600/50" />
       <h2 class="text-7xl font-black text-white uppercase tracking-tighter mt-8">
         Estación <span class="text-green-500">Limpia</span>

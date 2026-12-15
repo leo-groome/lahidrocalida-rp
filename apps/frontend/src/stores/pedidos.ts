@@ -211,6 +211,22 @@ export const usePedidosStore = defineStore('pedidos', () => {
     websocketService.on('pedido_estado_changed', (data: any) => {
       console.log('🔄 Estado de pedido cambiado via WebSocket:', data)
       lastUpdate.value = new Date()
+      if (wsClientType.value === 'mesero') {
+        const index = pedidos.value.findIndex(p => p.id === data.pedido_id)
+        if ((ESTADOS_PEDIDO_FINALES as string[]).includes(data.nuevo_estado)) {
+          if (index !== -1) {
+            pedidos.value[index] = { ...pedidos.value[index], estado: data.nuevo_estado }
+          }
+          return
+        }
+        if (index !== -1) {
+          pedidos.value[index] = { ...pedidos.value[index], estado: data.nuevo_estado }
+        }
+        // El evento operativo de WS omite importes y precio_cobrado; sincronizar
+        // por REST autorizado para mantener totales y precios exactos en Mesero.
+        void loadInitialData(false)
+        return
+      }
       handlePedidoEstadoChanged(data.pedido_id, data.nuevo_estado, data.pedido)
     })
 
@@ -218,6 +234,29 @@ export const usePedidosStore = defineStore('pedidos', () => {
     websocketService.on('articulo_estado_changed', (data: any) => {
       console.log('🍽️ Estado de artículo cambiado via WebSocket:', data)
       lastUpdate.value = new Date()
+      if (wsClientType.value === 'mesero') {
+        const index = pedidos.value.findIndex(p => p.id === data.pedido_id)
+        if (index === -1) {
+          void loadInitialData(false)
+          return
+        }
+        const pedido = pedidos.value[index]
+        const articulos = pedido.articulos_pedido || []
+        const artIdx = articulos.findIndex(a => a.id === data.articulo_id)
+        if (artIdx === -1) {
+          void loadInitialData(false)
+          return
+        }
+        const nuevosArticulos = articulos.map((a, i) =>
+          i === artIdx ? { ...a, estado_item: data.nuevo_estado } : a
+        )
+        pedidos.value[index] = {
+          ...pedido,
+          estado: data.pedido?.estado ?? pedido.estado,
+          articulos_pedido: nuevosArticulos,
+        }
+        return
+      }
       handleArticuloEstadoChanged(data.pedido_id, data.articulo_id, data.nuevo_estado, data.pedido)
     })
 
@@ -308,8 +347,9 @@ export const usePedidosStore = defineStore('pedidos', () => {
           icon: '/favicon.ico'
         })
       }
-    } else {
-      // Si el pedido no existe, agregarlo (puede pasar si se conectó después)
+    } else if (!(ESTADOS_PEDIDO_FINALES as string[]).includes(nuevoEstado)) {
+      // Si el pedido no existe y sigue activo, agregarlo (puede pasar si se conectó después).
+      // Los eventos terminales solo traen {id, estado} y no deben insertarse como tarjetas vacías.
       console.log(`ℹ️ Pedido #${pedidoActualizado.numero_display} no encontrado, agregando...`)
       pedidos.value.push(pedidoActualizado)
       playKitchenSound('/notification_in.mp3'); // Sonido de entrada para un pedido nuevo en la sesión

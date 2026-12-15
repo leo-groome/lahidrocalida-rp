@@ -220,14 +220,9 @@ def _resolve_kds_device(token: str, db: Session) -> _Optional[KdsDevice]:
 class KdsAuthContext:
     """Identidad resuelta para un cliente del KDS: usuario humano o dispositivo.
 
-    Ninguno de los dos, sin `credenciales_invalidas`, significa modo público
-    legado (sin filtro de sucursal) — se mantiene por compatibilidad mientras
-    no todas las pantallas migran a device token. Pero si SÍ se mandó un
-    Authorization header y no resolvió a nada (token revocado/inválido), eso
-    nunca debe degradar a "como si no hubiera credenciales": un token muerto
-    terminaría viendo MÁS datos (todas las sucursales) que uno válido
-    (una sola). `credenciales_invalidas` distingue ambos casos para que el
-    endpoint rechace con 401 en vez de caer al modo público.
+    Sin identidad, los endpoints protegidos deben rechazar la solicitud.
+    `credenciales_invalidas` distingue credenciales ausentes de credenciales
+    explícitamente inválidas o revocadas para otros consumidores de la dependencia.
     """
 
     usuario: _Optional[Usuario] = None
@@ -247,7 +242,7 @@ def get_kds_auth_context(
     credentials: _Optional[HTTPAuthorizationCredentials] = Depends(security_optional),
     db: Session = Depends(get_db),
 ) -> KdsAuthContext:
-    """Identidad del KDS: JWT de usuario, token de dispositivo, o ninguno."""
+    """Resuelve JWT de usuario o token de dispositivo; nunca concede acceso por sí sola."""
     if credentials is None:
         return KdsAuthContext()
 

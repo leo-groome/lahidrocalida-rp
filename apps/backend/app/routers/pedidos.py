@@ -6,6 +6,8 @@ from typing import List, Optional
 
 import requests
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import Integer as SAInteger
 from sqlalchemy import cast, func
@@ -34,6 +36,7 @@ from app.schemas import (
     DividirCuentaResponse,
     DividirPorMontoRequest,
     PedidoCreate,
+    PedidoKds,
     PedidoResponse,
     PedidoUpdate,
 )
@@ -47,6 +50,35 @@ def _query_pedidos_eager(db: Session):
         selectinload(Pedido.articulos_pedido).selectinload(ArticuloPedido.platillo),
         joinedload(Pedido.usuario),
     )
+
+
+def _pedido_kds(pedido: Pedido) -> dict:
+    """Proyección de cocina; no serializar pedidos completos para dispositivos."""
+    return {
+        "id": pedido.id,
+        "numero_display": pedido.numero_display,
+        "mesa": pedido.mesa,
+        "estado": pedido.estado,
+        "tipo_orden": pedido.tipo_orden,
+        "sucursal_id": pedido.sucursal_id,
+        "fecha_creacion": pedido.fecha_creacion,
+        "articulos_pedido": [
+            {
+                "id": a.id,
+                "platillo_id": a.platillo_id,
+                "cantidad": a.cantidad,
+                "modificaciones": a.modificaciones,
+                "estado_item": a.estado_item,
+                "platillo": {
+                    "id": a.platillo.id,
+                    "nombre": a.platillo.nombre,
+                    "categoria": a.platillo.categoria,
+                    "kds_name": a.platillo.kds_name,
+                },
+            }
+            for a in pedido.articulos_pedido
+        ],
+    }
 
 
 def _get_turno_activo(db: Session, sucursal_id: int) -> Optional[Turno]:
@@ -76,6 +108,7 @@ async def print_ticket_automatic(pedido_data):
     try:
         # Preparar datos del ticket para impresión
         ticket_data = {
+            "sucursal_id": pedido_data.get("sucursal_id"),
             "numero_display": pedido_data.get("numero_display", "N/A"),
             "mesa": pedido_data.get("mesa"),
             "nombre_cliente": pedido_data.get("nombre_cliente"),
@@ -96,7 +129,10 @@ async def print_ticket_automatic(pedido_data):
 
         # 1. Enviar vía WebSocket (Recomendado para servidores en la nube como Railway)
         try:
-            enqueue_event(WsEvent(type="print_ticket", payload={"pedido_data": ticket_data}))
+            # El canal de Caja no tiene autorización individual de analíticas.
+            # No difundir tickets finales a todas las sesiones de la sucursal.
+            if pedido_data.get("estado") not in EstadoPedido.terminales():
+                enqueue_event(WsEvent(type="print_ticket", payload={"pedido_data": ticket_data}))
             logger.info(
                 "Ticket #%s notificado vía WebSocket para impresión remota",
                 ticket_data.get("numero_display", "N/A"),
@@ -376,7 +412,7 @@ async def create_pedido(
     )
 
 
-@router.get("", response_model=List[PedidoResponse])
+@router.get("", response_model=List[PedidoResponse] | List[PedidoKds])
 def list_pedidos(
     estado: Optional[str] = None,
     turno_id: Optional[int] = None,
@@ -386,14 +422,13 @@ def list_pedidos(
     """
     Listar pedidos.
     - Token de dispositivo KDS: pedidos activos de su sucursal, sin filtro de fecha.
-    - Sin auth (legado, sin migrar a device token): pedidos activos de TODAS
-      las sucursales — se mantiene solo por compatibilidad, no usar en KDS nuevos.
+    - Sin credenciales: 401; cada pantalla requiere una identidad KDS.
     - Con auth de usuario: filtra por turno activo o turno_id explícito.
     - Credenciales presentes pero inválidas/revocadas: 401. Nunca degradar al
       modo legado — eso le daría a un token muerto MÁS acceso (todas las
       sucursales) que a uno vigente (una sola).
     """
-    if kds_ctx.credenciales_invalidas:
+    if kds_ctx.credenciales_invalidas or (not kds_ctx.usuario and not kds_ctx.device):
         raise HTTPException(status_code=401, detail="Credenciales inválidas o revocadas")
 
     current_user = kds_ctx.usuario
@@ -416,16 +451,21 @@ def list_pedidos(
         )
 
     if current_user is None:
-        # Modo KDS (dispositivo o legado sin token) — pedidos activos sin filtro de fecha
+        # Dispositivo KDS: pedidos activos de su sucursal sin filtro de fecha.
         estados_kds = ["pendiente", "preparando", "listo", "entregado", "cuenta_solicitada"]
         query = _query_pedidos_eager(db)
         if kds_ctx.device is not None:
             query = query.filter(Pedido.sucursal_id == kds_ctx.device.sucursal_id)
-        if estado and estado in estados_kds:
+        if estado and estado not in estados_kds:
+            raise HTTPException(
+                status_code=403, detail="Dispositivo KDS solo puede consultar pedidos activos"
+            )
+        if estado:
             query = query.filter(Pedido.estado == estado)
         else:
             query = query.filter(Pedido.estado.in_(estados_kds))
-        return query.order_by(Pedido.fecha_creacion.asc()).limit(200).all()
+        pedidos = query.order_by(Pedido.fecha_creacion.asc()).limit(200).all()
+        return JSONResponse(content=jsonable_encoder([_pedido_kds(p) for p in pedidos]))
 
     # El listado operativo no expone el historial financiero. Los tickets
     # finales se consultan únicamente mediante el reporte autorizado con PIN.
@@ -464,7 +504,10 @@ def list_pedidos(
     if estado:
         query = query.filter(Pedido.estado == estado)
 
-    return query.order_by(Pedido.fecha_creacion.desc()).limit(500).all()
+    pedidos = query.order_by(Pedido.fecha_creacion.desc()).limit(500).all()
+    if not accesos_efectivos(current_user).intersection({"mesero", "cajero", "administrador"}):
+        return JSONResponse(content=jsonable_encoder([_pedido_kds(p) for p in pedidos]))
+    return pedidos
 
 
 @router.get("/pendientes-pago/lista", response_model=List[PedidoResponse])
@@ -488,7 +531,7 @@ def get_pedidos_pendientes_pago(
     return query.order_by(Pedido.fecha_creacion.asc()).limit(200).all()
 
 
-@router.get("/{pedido_id}", response_model=PedidoResponse)
+@router.get("/{pedido_id}", response_model=PedidoResponse | PedidoKds)
 def get_pedido(
     pedido_id: int,
     db: Session = Depends(get_db),
@@ -498,9 +541,9 @@ def get_pedido(
 ):
     """
     Obtener un pedido específico por ID.
-    Público para KDS (sin auth). Con auth: cajeros solo ven su sucursal.
+    Exige usuario autorizado o dispositivo KDS vigente en la misma sucursal.
     """
-    if kds_ctx.credenciales_invalidas:
+    if kds_ctx.credenciales_invalidas or (not kds_ctx.usuario and not kds_ctx.device):
         raise HTTPException(status_code=401, detail="Credenciales inválidas o revocadas")
     current_user = kds_ctx.usuario
     pedido = _query_pedidos_eager(db).filter(Pedido.id == pedido_id).first()
@@ -516,14 +559,8 @@ def get_pedido(
     ):
         raise HTTPException(status_code=403, detail="No tienes acceso a pedidos")
 
-    # El modo KDS legado conserva solo los pedidos activos; el historial
-    # pagado/final exige la misma autorización que el reporte de tickets.
-    if pedido.estado in EstadoPedido.terminales():
-        if current_user is None or credentials is None:
-            raise HTTPException(status_code=403, detail="Autorización de analíticas requerida")
-        verificar_acceso(x_analytics_token, credentials, current_user, db)
-
-    # Con auth: cajeros solo ven su sucursal
+    # Con auth: no-administradores solo ven su sucursal (antes del chequeo
+    # terminal para no filtrar si un pedido de otra sucursal ya fue pagado).
     if (
         current_user
         and current_user.rol != "administrador"
@@ -531,6 +568,17 @@ def get_pedido(
     ):
         raise HTTPException(status_code=403, detail="No tienes permisos para ver este pedido")
 
+    # El historial pagado/final exige la misma autorización que el reporte de tickets.
+    if pedido.estado in EstadoPedido.terminales():
+        if current_user is None or credentials is None:
+            raise HTTPException(status_code=403, detail="Autorización de analíticas requerida")
+        verificar_acceso(x_analytics_token, credentials, current_user, db)
+
+    if kds_ctx.device or (
+        current_user
+        and not accesos_efectivos(current_user).intersection({"mesero", "cajero", "administrador"})
+    ):
+        return JSONResponse(content=jsonable_encoder(_pedido_kds(pedido)))
     return pedido
 
 
@@ -561,6 +609,8 @@ async def dividir_cuenta(
         # Idempotencia: si ya está dividido, buscar las cuentas hijas y retornarlas
         cuentas_hijas = db.query(Pedido).filter(Pedido.parent_pedido_id == pedido.id).all()
         if cuentas_hijas:
+            if any(cuenta.estado in EstadoPedido.terminales() for cuenta in cuentas_hijas):
+                raise HTTPException(status_code=403, detail="Autorización de analíticas requerida")
             logger.info(
                 "Replay idempotente: pedido %s ya dividido (client_request_id=%s), "
                 "retornando cuentas hijas",
@@ -783,6 +833,7 @@ async def dividir_cuenta(
                         "platillo": {
                             "nombre": a.platillo.nombre,
                             "kds_name": a.platillo.kds_name,
+                            "categoria": a.platillo.categoria,
                         }
                         if a.platillo
                         else None,
@@ -828,6 +879,8 @@ async def dividir_por_montos(
         # Idempotencia: si ya está dividido, buscar las cuentas hijas y retornarlas
         cuentas_hijas = db.query(Pedido).filter(Pedido.parent_pedido_id == pedido.id).all()
         if cuentas_hijas:
+            if any(cuenta.estado in EstadoPedido.terminales() for cuenta in cuentas_hijas):
+                raise HTTPException(status_code=403, detail="Autorización de analíticas requerida")
             logger.info(
                 "Replay idempotente: pedido %s ya dividido por montos (client_request_id=%s), "
                 "retornando cuentas hijas",
@@ -983,7 +1036,7 @@ async def dividir_por_montos(
     }
 
 
-@router.put("/{pedido_id}", response_model=PedidoResponse)
+@router.put("/{pedido_id}", response_model=PedidoResponse | PedidoKds)
 # Nota: la impresión automática puede activarse bajo condiciones, pero por ahora la impresión se invoca desde el frontend antes del cambio de estado.
 async def update_pedido(
     pedido_id: int,
@@ -1253,6 +1306,8 @@ async def update_pedido(
                 "Notificación WebSocket fallida en cambio de estado del pedido %s: %s", pedido.id, e
             )
 
+    if not accesos_efectivos(current_user).intersection({"mesero", "cajero", "administrador"}):
+        return JSONResponse(content=jsonable_encoder(_pedido_kds(pedido)))
     return pedido
 
 
@@ -1443,7 +1498,9 @@ async def agregar_articulos_pedido(
             db.query(ArticuloPedido)
             .filter(
                 ArticuloPedido.pedido_id == pedido_id,
-                ArticuloPedido.client_request_id.like(f"{data.client_request_id}:%"),
+                ArticuloPedido.client_request_id.startswith(
+                    f"{data.client_request_id}:", autoescape=True
+                ),
             )
             .all()
         )
@@ -1556,7 +1613,9 @@ async def agregar_articulos_pedido(
                 db.query(ArticuloPedido)
                 .filter(
                     ArticuloPedido.pedido_id == pedido_id,
-                    ArticuloPedido.client_request_id.like(f"{data.client_request_id}:%"),
+                    ArticuloPedido.client_request_id.startswith(
+                        f"{data.client_request_id}:", autoescape=True
+                    ),
                 )
                 .all()
             )
@@ -1599,7 +1658,11 @@ async def agregar_articulos_pedido(
                     "precio_cobrado": float(a.precio_cobrado),
                     "modificaciones": a.modificaciones,
                     "estado_item": a.estado_item,
-                    "platillo": {"nombre": a.platillo.nombre, "kds_name": a.platillo.kds_name}
+                    "platillo": {
+                        "nombre": a.platillo.nombre,
+                        "kds_name": a.platillo.kds_name,
+                        "categoria": a.platillo.categoria,
+                    }
                     if a.platillo
                     else None,
                 }
@@ -1762,7 +1825,11 @@ async def actualizar_articulos_pedido(
                     "precio_cobrado": float(a.precio_cobrado),
                     "modificaciones": a.modificaciones,
                     "estado_item": a.estado_item,
-                    "platillo": {"nombre": a.platillo.nombre, "kds_name": a.platillo.kds_name}
+                    "platillo": {
+                        "nombre": a.platillo.nombre,
+                        "kds_name": a.platillo.kds_name,
+                        "categoria": a.platillo.categoria,
+                    }
                     if a.platillo
                     else None,
                 }
@@ -1811,16 +1878,20 @@ async def imprimir_ticket_pedido(
     if not pedido:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
+    # Validar permisos de acceso por sucursal antes de revelar estado o contenido
+    if current_user.rol != "administrador" and pedido.sucursal_id != current_user.sucursal_id:
+        raise HTTPException(status_code=403, detail="No tienes permisos para imprimir este pedido")
+
     if pedido.estado in EstadoPedido.terminales():
         verificar_acceso(x_analytics_token, credentials, current_user, db)
+        raise HTTPException(
+            status_code=409,
+            detail="Para reimprimir un pedido final usa el historial autorizado de Caja",
+        )
 
     # Validar que el pedido tiene artículos
     if not pedido.articulos_pedido:
         raise HTTPException(status_code=400, detail="El pedido no tiene artículos para imprimir")
-
-    # Validar permisos de acceso por sucursal
-    if current_user.rol != "administrador" and pedido.sucursal_id != current_user.sucursal_id:
-        raise HTTPException(status_code=403, detail="No tienes permisos para imprimir este pedido")
 
     # Preparar datos para impresión
     pedido_data = {

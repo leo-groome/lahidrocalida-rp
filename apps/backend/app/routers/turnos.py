@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, selectinload
 
+from app.analytics_access import verificar_acceso
 from app.auth import get_current_active_user
 from app.db.session import get_db
 from app.deps import accesos_efectivos
@@ -188,7 +189,9 @@ def _calcular_uber(db: Session, sucursal_id: int, turno_id: int) -> tuple[int, D
 # ===== ENDPOINTS =====
 
 
-@router.post("/iniciar", response_model=TurnoResponse)
+@router.post(
+    "/iniciar", response_model=TurnoResponse, response_model_exclude={"pedidos_uber", "ventas_uber"}
+)
 def iniciar_turno(
     turno_data: TurnoCreate,
     db: Session = Depends(get_db),
@@ -293,7 +296,9 @@ def iniciar_turno(
     )
 
 
-@router.get("/activo", response_model=TurnoResponse)
+@router.get(
+    "/activo", response_model=TurnoResponse, response_model_exclude={"pedidos_uber", "ventas_uber"}
+)
 def obtener_turno_activo(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_active_user),
@@ -306,6 +311,9 @@ def obtener_turno_activo(
     turno = _obtener_turno_activo_sucursal(db, current_user.sucursal_id)
     if not turno:
         raise HTTPException(status_code=404, detail="No hay turno activo en esta sucursal")
+
+    if current_user.rol != "administrador" and turno.usuario_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Solo puedes ver tus propios turnos")
 
     # Cargar relaciones
     turno = (
@@ -371,7 +379,11 @@ def obtener_turno_activo(
     )
 
 
-@router.post("/{turno_id}/cerrar", response_model=TurnoResponse)
+@router.post(
+    "/{turno_id}/cerrar",
+    response_model=TurnoResponse,
+    response_model_exclude={"pedidos_uber", "ventas_uber"},
+)
 def cerrar_turno(
     turno_id: int,
     cierre_data: TurnoCierreRequest,
@@ -508,7 +520,11 @@ def cerrar_turno(
     )
 
 
-@router.get("/", response_model=List[TurnoResponse])
+@router.get(
+    "/",
+    response_model=List[TurnoResponse],
+    response_model_exclude={"__all__": {"pedidos_uber", "ventas_uber"}},
+)
 def listar_turnos(
     fecha_inicio: Optional[str] = None,
     fecha_fin: Optional[str] = None,
@@ -631,7 +647,11 @@ def listar_turnos(
     return respuesta
 
 
-@router.get("/{turno_id}", response_model=TurnoResponse)
+@router.get(
+    "/{turno_id}",
+    response_model=TurnoResponse,
+    response_model_exclude={"pedidos_uber", "ventas_uber"},
+)
 def obtener_turno(
     turno_id: int,
     db: Session = Depends(get_db),
@@ -698,7 +718,11 @@ def obtener_turno(
     )
 
 
-@router.put("/{turno_id}", response_model=TurnoResponse)
+@router.put(
+    "/{turno_id}",
+    response_model=TurnoResponse,
+    response_model_exclude={"pedidos_uber", "ventas_uber"},
+)
 def editar_turno(
     turno_id: int,
     update_data: TurnoUpdate,
@@ -854,6 +878,21 @@ def obtener_resumen_turno(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_active_user),
 ):
+    return _resumen_turno(turno_id, db, current_user, detallado=False)
+
+
+@router.get("/{turno_id}/resumen/detallado")
+def obtener_resumen_turno_detallado(
+    turno_id: int,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_active_user),
+    _grant=Depends(verificar_acceso),
+):
+    """Información financiera detallada con PIN autorizado en esta sesión."""
+    return _resumen_turno(turno_id, db, current_user, detallado=True)
+
+
+def _resumen_turno(turno_id: int, db: Session, current_user: Usuario, detallado: bool):
     """
     Obtener resumen detallado para mostrar en modal de cierre.
     Incluye cálculos detallados y desglose por denominación.
@@ -987,5 +1026,11 @@ def obtener_resumen_turno(
         "gastos": float(movs_info["gastos"]),
         "total_esperado": float(total_esperado),
     }
+
+    # El arqueo solo necesita movimientos en efectivo. Los detalles de
+    # comandas y Uber son información financiera administrativa.
+    if not detallado:
+        resumen.pop("comandas_cobradas", None)
+        resumen.pop("uber_eats", None)
 
     return resumen

@@ -59,8 +59,8 @@
             Cópialo ahora — no se vuelve a mostrar
           </p>
           <p class="text-xs text-amber-700 mb-3">
-            Abre esta URL una sola vez en el navegador de la TV (control remoto o teclado). El dispositivo queda
-            configurado para siempre, hasta que lo revoques.
+            En la pantalla de cocina, introduce esta credencial en el formulario de activación.
+            Cada pantalla debe tener una credencial propia.
           </p>
           <div class="flex items-center gap-2">
             <input readonly :value="justCreatedUrl" class="flex-1 px-4 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono text-slate-700" @click="($event.target as HTMLInputElement).select()" />
@@ -274,7 +274,7 @@ const openNewDeviceForm = () => {
 
 const createDevice = async () => {
   const { data } = await api.post('/admin/kds-devices', newDevice.value)
-  justCreatedUrl.value = `${window.location.origin}/kds#device=${data.token}`
+  justCreatedUrl.value = data.token
   showNewDeviceForm.value = false
   await loadDevices()
 }
@@ -282,7 +282,7 @@ const createDevice = async () => {
 const regenerateDevice = async (id: number) => {
   if (!confirm('El token anterior deja de funcionar de inmediato. ¿Continuar?')) return
   const { data } = await api.post(`/admin/kds-devices/${id}/regenerar`)
-  justCreatedUrl.value = `${window.location.origin}/kds#device=${data.token}`
+  justCreatedUrl.value = data.token
   await loadDevices()
 }
 

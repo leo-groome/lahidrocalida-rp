@@ -908,7 +908,7 @@ const getAnalyticsCantidadEstado = (estado: string) => {
 
 // Computadas para métricas del turno actual (dinámicas)
 const turnoMetrics = computed(() => {
-  if (!turnoActivo.value) {
+  if (!turnoActivo.value || !shiftSummary.value?.ventas_hasta_ahora) {
     return null
   }
 
@@ -923,16 +923,13 @@ const turnoMetrics = computed(() => {
   })
 
   // Calcular totales
-  const ventasEfectivo = ticketsDelTurno
-    .filter(t => t.metodo_pago === 'efectivo')
-    .reduce((sum, t) => sum + Number(t.total), 0)
+  const ventasEfectivo = Number(shiftSummary.value?.ventas_hasta_ahora?.ventas_efectivo ?? 0)
 
   const ventasTarjeta = ticketsDelTurno
     .filter(t => t.metodo_pago === 'tarjeta' || t.metodo_pago === 'transferencia')
     .reduce((sum, t) => sum + Number(t.total), 0)
 
-  const propinasEfectivo = ticketsDelTurno
-    .reduce((sum, t) => sum + Number(t.propina_efectivo || 0), 0)
+  const propinasEfectivo = Number(shiftSummary.value?.ventas_hasta_ahora?.propinas_efectivo ?? 0)
 
   const propinasTarjeta = ticketsDelTurno
     .reduce((sum, t) => sum + Number(t.propina_tarjeta || 0), 0)
@@ -947,7 +944,7 @@ const turnoMetrics = computed(() => {
   const gastosTurno = shiftSummary.value?.gastos_turno || 0
 
   // Efectivo esperado en caja = Fondo Inicial + Ventas Efectivo + Propinas Efectivo - Gastos
-  const efectivoEsperado = Number(turnoActivo.value.total_inicial) + ventasEfectivo + propinasEfectivo - gastosTurno
+  const efectivoEsperado = Number(shiftSummary.value?.ventas_hasta_ahora?.total_esperado ?? 0)
 
   return {
     ticketsCount: ticketsDelTurno.length,
