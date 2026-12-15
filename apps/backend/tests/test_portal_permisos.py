@@ -59,12 +59,12 @@ def test_acceso_extra_caja_no_expone_pedidos_otra_sucursal(como_rol, db_session,
     db_session.add_all([propios, ajeno])
     db_session.commit()
     client = como_rol("mesero", puede_caja=True)
-    from app.auth import get_current_active_user, get_optional_current_user
+    from app.auth import KdsAuthContext, get_current_active_user, get_kds_auth_context
     from app.main import app
 
-    app.dependency_overrides[get_optional_current_user] = app.dependency_overrides[
-        get_current_active_user
-    ]
+    app.dependency_overrides[get_kds_auth_context] = lambda: KdsAuthContext(
+        usuario=app.dependency_overrides[get_current_active_user]()
+    )
     response = client.get("/pedidos/pendientes-pago/lista")
     assert response.status_code == 200
     ids = {p["id"] for p in response.json()}

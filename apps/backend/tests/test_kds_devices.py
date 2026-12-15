@@ -44,6 +44,18 @@ def test_token_de_dispositivo_filtra_por_sucursal(admin_client, client, db_sessi
     data = r.json()
     assert len(data) == 20  # los 20 pedidos del seed (sucursal Centro); el de "Sur" queda fuera
     assert all(p["sucursal_id"] == seed["sucursal"].id for p in data)
+    assert (
+        client.get(
+            f"/pedidos/{pedido_otra.id}", headers={"Authorization": f"Bearer {device['token']}"}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            f"/pedidos/{data[0]['id']}", headers={"Authorization": f"Bearer {device['token']}"}
+        ).status_code
+        == 200
+    )
 
 
 def test_dispositivo_revocado_recibe_401_no_modo_legado_sin_filtro(
@@ -59,6 +71,10 @@ def test_dispositivo_revocado_recibe_401_no_modo_legado_sin_filtro(
 
     r = client.get("/pedidos", headers={"Authorization": f"Bearer {device['token']}"})
     assert r.status_code == 401
+    assert (
+        client.get("/pedidos/1", headers={"Authorization": f"Bearer {device['token']}"}).status_code
+        == 401
+    )
 
 
 def test_regenerar_invalida_el_token_anterior(admin_client, client, seed):

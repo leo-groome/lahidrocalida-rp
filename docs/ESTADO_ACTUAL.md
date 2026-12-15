@@ -340,3 +340,9 @@ El acceso a los reportes financieros de Caja requiere una autorización de PIN
 temporal de diez minutos vinculada a la sesión. Las migraciones del portal ahora
 incluyen `e7f809ba2041`, que crea la tabla de autorizaciones temporales. El
 arqueo y el cierre de turno siguen usando el resumen operativo de turnos.
+
+En el PR 36, las cuentas de Compras también acceden al
+portal de personal y conservan Registro rápido. El detalle REST de pedidos
+reconoce dispositivos KDS, rechaza tokens inválidos o revocados y limita cada
+dispositivo a su sucursal. Sigue existiendo acceso KDS legado sin credenciales:
+retirarlo requiere inventariar y migrar las pantallas según VAL-294.

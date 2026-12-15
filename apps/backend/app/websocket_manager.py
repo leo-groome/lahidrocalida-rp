@@ -245,6 +245,32 @@ class WebSocketManager:
                     conn.pending_acks.pop(message_id, None)
                     return
 
+    @staticmethod
+    def _pedido_operativo(pedido: dict) -> dict:
+        """Datos de cocina y meseros, sin información financiera."""
+        campos = {
+            "id",
+            "numero_display",
+            "mesa",
+            "estado",
+            "tipo_orden",
+            "sucursal_id",
+            "fecha_creacion",
+        }
+        item_campos = {"id", "platillo_id", "cantidad", "modificaciones", "estado_item"}
+        platillo_campos = {"id", "nombre", "categoria", "kds_name"}
+        resultado = {k: v for k, v in pedido.items() if k in campos}
+        if "articulos_pedido" in pedido:
+            resultado["articulos_pedido"] = []
+            for item in pedido["articulos_pedido"]:
+                limpio = {k: v for k, v in item.items() if k in item_campos}
+                if isinstance(item.get("platillo"), dict):
+                    limpio["platillo"] = {
+                        k: v for k, v in item["platillo"].items() if k in platillo_campos
+                    }
+                resultado["articulos_pedido"].append(limpio)
+        return resultado
+
     async def notify_pedido_created(self, pedido_data: dict):
         """Notificar creación de nuevo pedido"""
         message = {
@@ -253,15 +279,21 @@ class WebSocketManager:
         }
 
         sucursal_id = pedido_data.get("sucursal_id")
+        operativo = {
+            **message,
+            "data": {**message["data"], "pedido": self._pedido_operativo(pedido_data)},
+        }
 
         # Notificar a KDS (cocina ve nuevos pedidos)
-        await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_data.get("id"))
+        await self._broadcast_to_group(
+            "kds", operativo, sucursal_id, pedido_id=pedido_data.get("id")
+        )
 
         # Notificar a CAJA (necesita ver todos los pedidos nuevos para overview)
         await self._broadcast_to_group("caja", message, sucursal_id)
 
         # Notificar a MESEROS (necesitan actualizar mesas ocupadas en tiempo real)
-        await self._broadcast_to_group("mesero", message, sucursal_id)
+        await self._broadcast_to_group("mesero", operativo, sucursal_id)
 
         # Notificar a administradores
         await self._broadcast_to_group("admin", message, sucursal_id)
@@ -283,36 +315,44 @@ class WebSocketManager:
         }
 
         sucursal_id = pedido_data.get("sucursal_id")
+        operativo = {
+            **message,
+            "data": {**message["data"], "pedido": self._pedido_operativo(pedido_data)},
+        }
+        if nuevo_estado in {"pagado", "cancelado", "dividido", "entregado_repartidor"}:
+            minimo = {"id": pedido_id, "estado": nuevo_estado}
+            message = {**message, "data": {**message["data"], "pedido": minimo}}
+            operativo = message
 
         # CAJA y MESERO necesitan VER TODOS los cambios para el overview y seguimiento completo
         await self._broadcast_to_group("caja", message, sucursal_id)
-        await self._broadcast_to_group("mesero", message, sucursal_id)
+        await self._broadcast_to_group("mesero", operativo, sucursal_id)
 
         # Lógica de notificación específica por estado
         if nuevo_estado in ["pendiente", "preparando"]:
             # Notificar a cocina
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "listo":
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "entregado":
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "cuenta_solicitada":
             pass
 
         elif nuevo_estado == "pagado":
             # Notificar a todos (pedido completado)
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "cancelado":
             # Notificar a todos
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "dividido":
             # Notificar a todos para que retiren el pedido original
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         # Siempre notificar a administradores
         await self._broadcast_to_group("admin", message, sucursal_id)
@@ -335,13 +375,21 @@ class WebSocketManager:
         }
 
         sucursal_id = pedido_data.get("sucursal_id")
+        operativo = {
+            **message,
+            "data": {**message["data"], "pedido": self._pedido_operativo(pedido_data)},
+        }
+        if pedido_data.get("estado") in {"pagado", "cancelado", "dividido", "entregado_repartidor"}:
+            minimo = {"id": pedido_id, "estado": pedido_data["estado"]}
+            message = {**message, "data": {**message["data"], "pedido": minimo}}
+            operativo = message
 
         # CAJA y MESERO necesitan ver progreso de artículos para overview completo
         await self._broadcast_to_group("caja", message, sucursal_id)
-        await self._broadcast_to_group("mesero", message, sucursal_id)
+        await self._broadcast_to_group("mesero", operativo, sucursal_id)
 
         # Notificar principalmente a KDS y admin
-        await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+        await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
         await self._broadcast_to_group("admin", message, sucursal_id)
 
         logger.info(

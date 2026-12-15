@@ -53,7 +53,7 @@ const auth = useAuthStore()
 
 interface Area {
   name: string
-  modulo: Modulo
+  modulo?: Modulo
   title: string
   description: string
   icon: unknown
@@ -65,7 +65,13 @@ const todasLasAreas: Area[] = [
   { name: 'kds-manager', modulo: 'cocina', title: 'Cocina', description: 'Preparar y entregar los pedidos de cocina.', icon: ChefHat },
 ]
 
-const areasDisponibles = computed(() => todasLasAreas.filter(area => auth.tieneAcceso(area.modulo)))
+const areasDisponibles = computed(() => {
+  const areas = todasLasAreas.filter(area => area.modulo && auth.tieneAcceso(area.modulo))
+  if (auth.role === 'compras') {
+    areas.unshift({ name: 'registro-rapido', title: 'Compras', description: 'Registrar gastos y compras.', icon: ReceiptText })
+  }
+  return areas
+})
 
 function logout() {
   auth.logout()

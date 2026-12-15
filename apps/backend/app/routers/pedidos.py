@@ -17,7 +17,6 @@ from app.auth import (
     KdsAuthContext,
     get_current_active_user,
     get_kds_auth_context,
-    get_optional_current_user,
     security,
     security_optional,
     verificar_pin_admin,
@@ -28,6 +27,7 @@ from app.domain.estados import TIPO_ORDEN_UBER, EstadoPedido, transicion_permiti
 from app.events import WsEvent, enqueue_event
 from app.models import ArticuloPedido, AutorizacionPin, Pedido, Platillo, Turno, Usuario
 from app.schemas import (
+    ActualizarArticulosPedidoRequest,
     AgregarArticulosRequest,
     ArticuloPedidoUpdate,
     DividirCuentaRequest,
@@ -59,6 +59,14 @@ def _get_turno_activo(db: Session, sucursal_id: int) -> Optional[Turno]:
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/pedidos", tags=["pedidos"])
+
+
+def _autorizar_replay_creacion(pedido: Pedido, usuario: Usuario) -> None:
+    """Un identificador de reintento no concede acceso a pedidos ajenos o finales."""
+    if pedido.sucursal_id != usuario.sucursal_id or pedido.usuario_id != usuario.id:
+        raise HTTPException(status_code=403, detail="No tienes acceso a este reintento")
+    if pedido.estado in EstadoPedido.terminales():
+        raise HTTPException(status_code=403, detail="Autorización de analíticas requerida")
 
 
 async def print_ticket_automatic(pedido_data):
@@ -183,6 +191,7 @@ async def create_pedido(
             db.query(Pedido).filter(Pedido.client_request_id == data.client_request_id).first()
         )
         if pedido_existente:
+            _autorizar_replay_creacion(pedido_existente, current_user)
             logger.info(
                 "Replay idempotente: client_request_id %s ya creó el pedido %s (#%s)",
                 data.client_request_id,
@@ -352,6 +361,7 @@ async def create_pedido(
                     .first()
                 )
                 if pedido_existente:
+                    _autorizar_replay_creacion(pedido_existente, current_user)
                     logger.info(
                         "Carrera idempotente: client_request_id %s ya creó el pedido %s",
                         data.client_request_id,
@@ -482,7 +492,7 @@ def get_pedidos_pendientes_pago(
 def get_pedido(
     pedido_id: int,
     db: Session = Depends(get_db),
-    current_user: Optional[Usuario] = Depends(get_optional_current_user),
+    kds_ctx: KdsAuthContext = Depends(get_kds_auth_context),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_optional),
     x_analytics_token: Optional[str] = Header(default=None),
 ):
@@ -490,9 +500,15 @@ def get_pedido(
     Obtener un pedido específico por ID.
     Público para KDS (sin auth). Con auth: cajeros solo ven su sucursal.
     """
+    if kds_ctx.credenciales_invalidas:
+        raise HTTPException(status_code=401, detail="Credenciales inválidas o revocadas")
+    current_user = kds_ctx.usuario
     pedido = _query_pedidos_eager(db).filter(Pedido.id == pedido_id).first()
 
     if not pedido:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+
+    if kds_ctx.device and pedido.sucursal_id != kds_ctx.device.sucursal_id:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
     if current_user and not accesos_efectivos(current_user).intersection(
@@ -1413,6 +1429,11 @@ async def agregar_articulos_pedido(
     if not pedido:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
+    if current_user.rol != "administrador" and pedido.sucursal_id != current_user.sucursal_id:
+        raise HTTPException(status_code=403, detail="No tienes permisos para modificar este pedido")
+    if pedido.estado in EstadoPedido.terminales():
+        raise HTTPException(status_code=403, detail="Autorización de analíticas requerida")
+
     # Idempotencia: si este client_request_id ya agregó artículos a este pedido, devolverlo.
     # Cada fila guarda "<client_request_id>:<índice>" (ver más abajo, un batch
     # de varios artículos comparte el client_request_id del request), por eso
@@ -1546,6 +1567,15 @@ async def agregar_articulos_pedido(
                     pedido_id,
                 )
                 db.refresh(pedido)
+                if (
+                    current_user.rol != "administrador"
+                    and pedido.sucursal_id != current_user.sucursal_id
+                ):
+                    raise HTTPException(status_code=403, detail="No tienes acceso a este reintento")
+                if pedido.estado in EstadoPedido.terminales():
+                    raise HTTPException(
+                        status_code=403, detail="Autorización de analíticas requerida"
+                    )
                 return pedido
         raise
     db.refresh(pedido)
@@ -1602,7 +1632,7 @@ async def agregar_articulos_pedido(
 @router.put("/{pedido_id}/actualizar-articulos", response_model=PedidoResponse)
 async def actualizar_articulos_pedido(
     pedido_id: int,
-    data: dict,  # {"articulos": [{"id": int, "cantidad": int, "modificaciones": str}]}
+    data: ActualizarArticulosPedidoRequest,
     request: Request,
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_roles("mesero", "administrador", "cajero")),
@@ -1633,14 +1663,15 @@ async def actualizar_articulos_pedido(
     if current_user.rol != "administrador" and pedido.sucursal_id != current_user.sucursal_id:
         raise HTTPException(status_code=403, detail="No tienes permisos para modificar este pedido")
 
-    # Validar estructura de data
-    if "articulos" not in data or not isinstance(data["articulos"], list):
-        raise HTTPException(status_code=400, detail="Se requiere campo 'articulos' como lista")
-
     # Solo el dueño con permiso de Meseros puede borrar sin PIN mientras
     # el pedido está pendiente. La autorización depende de la cuenta y el
     # pedido, nunca de la pantalla declarada por el cliente.
-    hay_eliminaciones = any(a.get("cantidad") == 0 for a in data["articulos"])
+    articulos_actuales = {a.id: a for a in pedido.articulos_pedido}
+    hay_eliminaciones = any(
+        a.cantidad == 0
+        or (a.id in articulos_actuales and a.cantidad < articulos_actuales[a.id].cantidad)
+        for a in data.articulos
+    )
     admin_autorizador = None
     if hay_eliminaciones:
         accesos = accesos_efectivos(current_user)
@@ -1655,23 +1686,16 @@ async def actualizar_articulos_pedido(
                     status_code=403, detail="No puedes borrar artículos de este pedido"
                 )
             admin_autorizador = await verificar_pin_admin(
-                db, data.get("pin_autorizacion"), request, current_user
+                db, data.pin_autorizacion, request, current_user
             )
 
     # Obtener artículos actuales del pedido
-    articulos_actuales = {a.id: a for a in pedido.articulos_pedido}
-    nuevo_total = Decimal("0")
+    nuevo_total = sum((a.precio_cobrado for a in articulos_actuales.values()), Decimal("0"))
 
     # Procesar cada artículo actualizado
-    for articulo_data in data["articulos"]:
-        if "id" not in articulo_data or "cantidad" not in articulo_data:
-            raise HTTPException(
-                status_code=400, detail="Cada artículo debe tener 'id' y 'cantidad'"
-            )
-
-        articulo_id = articulo_data["id"]
-        nueva_cantidad = articulo_data["cantidad"]
-        nuevas_modificaciones = articulo_data.get("modificaciones", "")
+    for articulo_data in data.articulos:
+        articulo_id = articulo_data.id
+        nueva_cantidad = articulo_data.cantidad
 
         # Validar que el artículo pertenece a este pedido
         if articulo_id not in articulos_actuales:
@@ -1684,9 +1708,9 @@ async def actualizar_articulos_pedido(
 
         articulo = articulos_actuales[articulo_id]
 
-        # Validar cantidad
-        if nueva_cantidad < 0:
-            raise HTTPException(status_code=400, detail="La cantidad no puede ser negativa")
+        precio_anterior = articulo.precio_cobrado
+        cantidad_anterior = articulo.cantidad
+        nuevo_total -= precio_anterior
 
         if nueva_cantidad == 0:
             # Eliminar artículo
@@ -1695,10 +1719,11 @@ async def actualizar_articulos_pedido(
 
         # Actualizar artículo
         articulo.cantidad = nueva_cantidad
-        articulo.modificaciones = nuevas_modificaciones
+        if "modificaciones" in articulo_data.model_fields_set:
+            articulo.modificaciones = articulo_data.modificaciones
 
         # Recalcular precio basado en nueva cantidad
-        articulo.precio_cobrado = articulo.platillo.precio * nueva_cantidad
+        articulo.precio_cobrado = precio_anterior / cantidad_anterior * nueva_cantidad
         nuevo_total += articulo.precio_cobrado
 
     # Actualizar total del pedido

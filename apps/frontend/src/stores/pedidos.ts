@@ -198,6 +198,12 @@ export const usePedidosStore = defineStore('pedidos', () => {
     websocketService.on('pedido_created', (data: any) => {
       console.log('🆕 Nuevo pedido recibido via WebSocket:', data.pedido)
       lastUpdate.value = new Date()
+      // Mesero recibe un evento sin importes; la vista de mesas necesita el
+      // pedido operativo completo y debe obtenerlo por REST autorizado.
+      if (wsClientType.value === 'mesero') {
+        void loadInitialData(false)
+        return
+      }
       handlePedidoCreated(data.pedido)
     })
 

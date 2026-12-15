@@ -6,6 +6,24 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 
+class ActualizarArticuloPedido(BaseModel):
+    id: int = Field(gt=0, strict=True)
+    cantidad: int = Field(ge=0, strict=True)
+    modificaciones: Optional[str] = None
+
+
+class ActualizarArticulosPedidoRequest(BaseModel):
+    articulos: list[ActualizarArticuloPedido]
+    pin_autorizacion: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validar_ids_unicos(self):
+        ids = [articulo.id for articulo in self.articulos]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Los IDs de artículos deben ser únicos")
+        return self
+
+
 # ===== SCHEMAS PARA USUARIOS =====
 class UsuarioBase(BaseModel):
     nombre: str

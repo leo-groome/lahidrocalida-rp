@@ -68,6 +68,63 @@ def test_editar_cantidad_sin_borrar_no_pide_pin(como_rol, seed, db_session, admi
     assert r.json()["articulos_pedido"][0]["cantidad"] == 3
 
 
+def test_reducir_cantidad_requiere_pin_y_no_altera_pedido(como_rol, seed, db_session):
+    pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
+    articulo.cantidad = 2
+    db_session.commit()
+    r = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}/actualizar-articulos",
+        json={"articulos": [{"id": articulo.id, "cantidad": 1}]},
+    )
+    assert r.status_code == 400
+    db_session.refresh(articulo)
+    assert articulo.cantidad == 2
+
+
+def test_reducir_cantidad_con_pin_conserva_precio_unitario(como_rol, seed, db_session, admin_pin):
+    pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
+    articulo.cantidad = 2
+    db_session.commit()
+    r = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}/actualizar-articulos",
+        json={
+            "articulos": [{"id": articulo.id, "cantidad": 1}],
+            "pin_autorizacion": admin_pin["pin"],
+        },
+    )
+    assert r.status_code == 200
+    assert float(r.json()["total"]) == 50
+
+
+def test_edicion_parcial_conserva_total_y_precio_historico(como_rol, seed, db_session):
+    pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
+    otro = ArticuloPedido(
+        pedido_id=pedido.id, platillo_id=seed["platillos"][0].id, cantidad=1, precio_cobrado=50
+    )
+    pedido.total = 150
+    db_session.add(otro)
+    db_session.commit()
+    r = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}/actualizar-articulos",
+        json={"articulos": [{"id": articulo.id, "cantidad": 2}]},
+    )
+    assert r.status_code == 200
+    assert float(r.json()["total"]) == 250
+
+
+def test_edicion_rechaza_ids_duplicados(como_rol, seed, db_session):
+    pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
+    r = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}/actualizar-articulos",
+        json={
+            "articulos": [{"id": articulo.id, "cantidad": 2}, {"id": articulo.id, "cantidad": 3}]
+        },
+    )
+    assert r.status_code == 422
+    db_session.refresh(articulo)
+    assert articulo.cantidad == 1
+
+
 def test_cajero_borrar_articulo_sin_pin_es_rechazado(como_rol, seed, db_session, admin_pin):
     pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
 

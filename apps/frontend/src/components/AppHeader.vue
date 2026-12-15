@@ -88,7 +88,7 @@ const auth = useAuthStore()
 // cocina) al portal del personal. Compras no tiene hub propio hoy.
 const hubDestino = computed<string | null>(() => {
   if (auth.role === 'administrador') return 'admin-hub'
-  if (auth.role === 'mesero' || auth.role === 'cajero' || auth.role === 'cocina') return 'personal-hub'
+  if (auth.role === 'mesero' || auth.role === 'cajero' || auth.role === 'cocina' || auth.role === 'compras') return 'personal-hub'
   return null
 })
 

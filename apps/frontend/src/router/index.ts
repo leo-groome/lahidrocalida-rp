@@ -20,7 +20,7 @@ const RegistroRapidoView = () => import('../views/RegistroRapidoView.vue')
 // no un atajo fijo que podría ya no estar autorizado si se revocó.
 const porRol: Record<string, string> = {
   cajero: 'personal-hub', mesero: 'personal-hub', cocina: 'personal-hub',
-  compras: 'registro-rapido', administrador: 'admin-hub',
+  compras: 'personal-hub', administrador: 'admin-hub',
 }
 
 const routes: RouteRecordRaw[] = [
@@ -36,7 +36,7 @@ const routes: RouteRecordRaw[] = [
     },
   },
   { path: '/login', name: 'login', component: Login, meta: { public: true } },
-  { path: '/personal', name: 'personal-hub', component: PersonalHub, meta: { requiresAuth: true, roles: ['mesero', 'cajero', 'cocina'] } },
+  { path: '/personal', name: 'personal-hub', component: PersonalHub, meta: { requiresAuth: true, roles: ['mesero', 'cajero', 'cocina', 'compras'] } },
   { path: '/mesero', name: 'mesero', component: MeseroView, meta: { requiresAuth: true, modulo: 'mesero' } },
   { path: '/caja', name: 'caja', component: CajaView, meta: { requiresAuth: true, modulo: 'caja' } },
   { path: '/kds-view', name: 'kds-view', component: KDSView, meta: { public: true } },

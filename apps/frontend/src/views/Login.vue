@@ -201,9 +201,8 @@ function routeByRole() {
   switch (auth.role) {
     // VAL-289: staff (mesero/cajero/cocina) llega al portal del personal, no
     // directo a un módulo que ya podría no tener habilitado.
-    case 'cajero': case 'mesero': case 'cocina':
+    case 'cajero': case 'mesero': case 'cocina': case 'compras':
       router.replace({ name: 'personal-hub' }); break
-    case 'compras': router.replace({ name: 'registro-rapido' }); break
     case 'administrador': router.replace({ name: 'admin-hub' }); break
     default: router.replace({ name: 'personal-hub' })
   }
