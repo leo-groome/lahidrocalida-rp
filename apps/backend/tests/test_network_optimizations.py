@@ -53,16 +53,18 @@ class TestCachePlatillos:
 
 
 class TestProyecciones:
-    def test_tickets_del_dia_paginado(self, admin_client):
+    def test_tickets_del_dia_paginado(self, admin_client, analytics_autorizada):
         r = admin_client.get("/reportes/dia/tickets?limit=5&offset=0")
         assert r.status_code == 200
         assert len(r.json()) <= 5
 
-    def test_tickets_limit_excesivo_da_422(self, admin_client):
+    def test_tickets_limit_excesivo_da_422(self, admin_client, analytics_autorizada):
         r = admin_client.get("/reportes/dia/tickets?limit=9999")
         assert r.status_code == 422
 
-    def test_propinas_detalle_una_query(self, admin_client, query_counter, db_session, seed):
+    def test_propinas_detalle_una_query(
+        self, admin_client, query_counter, db_session, seed, analytics_autorizada
+    ):
         from app.models import Pedido
 
         db_session.query(Pedido).update({"estado": "pagado"})

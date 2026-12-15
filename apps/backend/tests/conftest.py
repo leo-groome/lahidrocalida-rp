@@ -253,3 +253,13 @@ def admin_pin(db_session, seed):
     db_session.commit()
     db_session.refresh(admin)
     return {"usuario": admin, "pin": pin_plano}
+
+
+@pytest.fixture()
+def analytics_autorizada(client):
+    """Aísla pruebas de cálculo; el gate tiene sus propias pruebas de integración."""
+    from app.analytics_access import verificar_acceso
+
+    app.dependency_overrides[verificar_acceso] = lambda: None
+    yield
+    app.dependency_overrides.pop(verificar_acceso, None)

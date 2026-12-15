@@ -1,13 +1,15 @@
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_active_user, get_password_hash
 from app.db.session import get_db
 from app.deps import require_roles
-from app.models import Usuario
+from app.models import AccesoAnaliticas, Usuario
 from app.schemas import UsuarioCreate, UsuarioResponse, UsuarioUpdate
+from app.utils.timezone import get_mexico_now
 
 router = APIRouter(prefix="/usuarios", tags=["usuarios"])
 
@@ -110,6 +112,16 @@ def update_usuario(
     if update_data.get("pin"):
         usuario.pin = get_password_hash(update_data["pin"])
 
+    # Un permiso retirado o un autorizador modificado no debe recuperar
+    # automáticamente permisos temporales si después se reactiva la cuenta.
+    if {"rol", "activo", "puede_caja", "pin"}.intersection(update_data):
+        db.query(AccesoAnaliticas).filter(
+            or_(
+                AccesoAnaliticas.usuario_id == usuario.id,
+                AccesoAnaliticas.autorizador_id == usuario.id,
+            ),
+            AccesoAnaliticas.revocado_en.is_(None),
+        ).update({AccesoAnaliticas.revocado_en: get_mexico_now()}, synchronize_session=False)
     db.commit()
     db.refresh(usuario)
 
@@ -132,6 +144,12 @@ def delete_usuario(
 
     # En lugar de eliminar, marcar como inactivo para preservar integridad
     usuario.activo = False
+    db.query(AccesoAnaliticas).filter(
+        or_(
+            AccesoAnaliticas.usuario_id == usuario.id, AccesoAnaliticas.autorizador_id == usuario.id
+        ),
+        AccesoAnaliticas.revocado_en.is_(None),
+    ).update({AccesoAnaliticas.revocado_en: get_mexico_now()}, synchronize_session=False)
     db.commit()
 
     return {"message": "Usuario desactivado correctamente"}

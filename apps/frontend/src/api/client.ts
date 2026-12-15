@@ -44,6 +44,7 @@ const RUTAS_401_SIN_LOGOUT = new Set([
   '/auth/login-admin',
   '/auth/asistencia',
   '/auth/verify-admin-pin',
+  '/auth/analytics-access',
 ])
 
 function isCredentialEndpoint(url: string): boolean {

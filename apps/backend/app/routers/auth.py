@@ -2,14 +2,16 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.security import HTTPAuthorizationCredentials, OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.analytics_access import crear_acceso, verificar_acceso
 from app.auth import (
     authenticate_user,
     create_access_token,
     get_current_active_user,
+    security,
     verificar_pin_admin,
     verify_password,
 )
@@ -20,7 +22,7 @@ from app.core.rate_limit import (
 )
 from app.db.session import get_db
 from app.domain.estados import MAX_HORAS_JORNADA
-from app.models import AutorizacionPin, RegistroAsistencia, Usuario
+from app.models import AccesoAnaliticas, AutorizacionPin, RegistroAsistencia, Usuario
 from app.schemas import (
     AdminLogin,
     AsistenciaPinRequest,
@@ -300,6 +302,35 @@ async def verify_admin_pin(
     )
     db.commit()
     return {"ok": True}
+
+
+@router.post("/analytics-access")
+async def autorizar_analiticas(
+    request: Request,
+    data: PinVerifyRequest,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_active_user),
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+):
+    """Crea acceso temporal tras comprobar el PIN del administrador."""
+    admin = await verificar_pin_admin(db, data.pin, request, current_user)
+    token = crear_acceso(db, current_user, admin, credentials.credentials)
+    db.add(
+        AutorizacionPin(
+            accion="ver_analiticas", ejecutado_por_id=current_user.id, autorizado_por_id=admin.id
+        )
+    )
+    db.commit()
+    return {"token": token, "expires_in": 600}
+
+
+@router.delete("/analytics-access", status_code=204)
+def revocar_analiticas(
+    grant: AccesoAnaliticas = Depends(verificar_acceso),
+    db: Session = Depends(get_db),
+):
+    grant.revocado_en = get_mexico_now()
+    db.commit()
 
 
 @router.get("/me", response_model=UsuarioResponse)

@@ -596,6 +596,20 @@ class AutorizacionPin(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)
 
 
+class AccesoAnaliticas(Base):
+    """Autorización corta, revocable y atada a una sesión y administrador."""
+
+    __tablename__ = "accesos_analiticas"
+
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    sesion_hash = Column(String(64), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    autorizador_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    expira_en = Column(DateTime(timezone=True), nullable=False)
+    revocado_en = Column(DateTime(timezone=True))
+
+
 class KdsDevice(Base):
     """Credencial de larga duración para una pantalla KDS (TV de cocina).
 

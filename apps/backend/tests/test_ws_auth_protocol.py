@@ -155,3 +155,23 @@ def test_ws_cierra_dispositivo_kds_revocado(client, db_session, seed):
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_text()
         assert exc.value.code == 4003
+
+
+def test_ws_cierra_cuando_expira_token_ya_conectado(client, seed):
+    import time
+
+    from jose import jwt
+
+    token = jwt.encode(
+        {"sub": str(seed["usuario"].id), "exp": int(time.time()) + 2},
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM,
+    )
+    with client.websocket_connect("/ws/mesero") as ws:
+        ws.send_text(json.dumps({"type": "auth", "token": token}))
+        assert json.loads(ws.receive_text())["type"] == "connection_established"
+        time.sleep(3.2)
+        ws.send_text(json.dumps({"type": "ping"}))
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 4003

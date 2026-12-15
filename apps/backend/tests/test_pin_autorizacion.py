@@ -81,7 +81,7 @@ def test_cajero_borrar_articulo_sin_pin_es_rechazado(como_rol, seed, db_session,
 def test_cajero_borrar_articulo_con_pin_de_admin_funciona(como_rol, seed, db_session, admin_pin):
     pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
 
-    r = como_rol("cajero").put(
+    r = como_rol("cajero", id=seed["usuario"].id).put(
         f"/pedidos/{pedido.id}/actualizar-articulos",
         json={
             "articulos": [{"id": articulo.id, "cantidad": 0}],
@@ -101,7 +101,7 @@ def test_cajero_borra_articulo_de_pedido_no_pendiente_con_pin(
     pedido.estado = "preparando"
     db_session.commit()
 
-    r = como_rol("cajero").put(
+    r = como_rol("cajero", id=seed["usuario"].id).put(
         f"/pedidos/{pedido.id}/actualizar-articulos",
         json={
             "articulos": [{"id": articulo.id, "cantidad": 0}],

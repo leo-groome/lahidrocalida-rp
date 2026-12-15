@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, extract, func, or_
 from sqlalchemy.orm import Session
 
+from app.analytics_access import verificar_acceso
 from app.auth import get_current_active_user
 from app.db.session import get_db
 from app.deps import accesos_efectivos
@@ -16,7 +17,7 @@ from app.utils.timezone import MEXICO_TZ, get_mexico_now
 router = APIRouter(prefix="/reportes", tags=["reportes"])
 
 
-@router.get("/dia/tickets")
+@router.get("/dia/tickets", dependencies=[Depends(verificar_acceso)])
 def tickets_del_dia(
     turno_id: Optional[int] = None,
     # Default alto a propósito: CajaView calcula los totales del cierre de
@@ -138,7 +139,7 @@ def tickets_del_dia(
     return [_serialize_ticket(r) for r in rows]
 
 
-@router.get("/dia/analytics")
+@router.get("/dia/analytics", dependencies=[Depends(verificar_acceso)])
 def analytics_del_dia(
     turno_id: Optional[int] = None,
     db: Session = Depends(get_db),

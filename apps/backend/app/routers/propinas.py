@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.analytics_access import verificar_acceso
 from app.db.session import get_db
 from app.deps import require_roles
 from app.models import Pedido, Usuario
@@ -13,7 +14,7 @@ from app.utils.timezone import MEXICO_TZ, get_mexico_now
 router = APIRouter(prefix="/propinas", tags=["propinas"])
 
 
-@router.get("/reporte")
+@router.get("/reporte", dependencies=[Depends(verificar_acceso)])
 def get_reporte_propinas(
     fecha: Optional[str] = None,  # Formato YYYY-MM-DD, por defecto hoy
     mesero_id: Optional[int] = None,
@@ -101,7 +102,7 @@ def get_reporte_propinas(
     return reporte
 
 
-@router.get("/detalle")
+@router.get("/detalle", dependencies=[Depends(verificar_acceso)])
 def get_detalle_propinas(
     fecha: Optional[str] = None,
     mesero_id: Optional[int] = None,

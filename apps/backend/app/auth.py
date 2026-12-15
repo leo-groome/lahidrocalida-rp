@@ -85,6 +85,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
         {
             "exp": expire,
             "iat": now,
+            "jti": secrets.token_hex(16),
             "jornada": jornada_de(get_mexico_now()).isoformat(),
         }
     )
@@ -136,8 +137,8 @@ def _resolve_user_from_token(token: str, db: Session) -> Optional[Usuario]:
         return None
 
     iat = payload.get("iat")
-    if user.sesiones_validas_desde is not None and iat is not None:
-        if iat < to_mexico_aware(user.sesiones_validas_desde).timestamp():
+    if user.sesiones_validas_desde is not None:
+        if iat is None or iat < to_mexico_aware(user.sesiones_validas_desde).timestamp():
             return None
 
     return user

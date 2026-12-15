@@ -128,7 +128,7 @@ def test_corte_turno_separa_uber_del_efectivo(como_rol, seed, db_session):
     assert body["ventas_uber"] == 400.0
 
 
-def test_analytics_dia_no_suma_uber_en_ingresos(como_rol, seed, db_session):
+def test_analytics_dia_no_suma_uber_en_ingresos(como_rol, seed, db_session, analytics_autorizada):
     turno = _turno_abierto(db_session, seed)
     _pedido(
         db_session, seed, turno, tipo="aqui", estado="pagado", total=300,
@@ -169,7 +169,9 @@ def test_no_se_agregan_ni_editan_articulos_tras_entrega_al_repartidor(como_rol, 
     assert float(pedido.total) == 250.0
 
 
-def test_tickets_del_dia_incluye_uber_entregado_con_su_estado(como_rol, seed, db_session):
+def test_tickets_del_dia_incluye_uber_entregado_con_su_estado(
+    como_rol, seed, db_session, analytics_autorizada
+):
     turno = _turno_abierto(db_session, seed)
     _pedido(
         db_session, seed, turno, tipo="aqui", estado="pagado", total=300,

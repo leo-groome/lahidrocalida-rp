@@ -335,3 +335,8 @@ cuentas conservaron todos sus datos previos y los permisos correspondientes a
 su rol. Antes de promover a producción, verificar la revisión Alembic y los
 roles existentes en esa base, y contar con una copia recuperable. El downgrade
 elimina las tres columnas y, por tanto, los accesos personalizados nuevos.
+
+El acceso a los reportes financieros de Caja requiere una autorización de PIN
+temporal de diez minutos vinculada a la sesión. Las migraciones del portal ahora
+incluyen `e7f809ba2041`, que crea la tabla de autorizaciones temporales. El
+arqueo y el cierre de turno siguen usando el resumen operativo de turnos.

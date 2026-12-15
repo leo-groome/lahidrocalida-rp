@@ -338,7 +338,7 @@ const formatTipDisplay = (pedido: ReporteDiaTicket) => {
 
 // WebSocket Event Handler
 const handlePedidoEvent = () => {
-    if (activeTab.value === 'propinas') {
+    if (activeTab.value === 'propinas' && analyticsUnlocked.value) {
         cargarAnalyticsDia()
         cargarTicketsDelDia()
         cargarReportePropinas()
@@ -815,6 +815,7 @@ onUnmounted(() => {
   websocketService.off('articulo_estado_changed', handlePedidoEvent)
   websocketService.off('pedido_pagado', handlePedidoEvent)
 
+  bloquearAnalytics()
   stopTicketsDelDiaAutoRefresh()
   stopAnalyticsDiaAutoRefresh()
   pedidosStore.disconnectWebSocket()
@@ -823,16 +824,20 @@ onUnmounted(() => {
 
 // Funciones para reporte de propinas
 const cargarReportePropinas = async (fecha?: string) => {
+  if (!analyticsToken.value) return
+  const tokenAlSolicitar = analyticsToken.value
   loadingPropinas.value = true
   try {
     const params = fecha ? { fecha } : {}
     const [reporteRes, detalleRes] = await Promise.all([
-      api.get('/propinas/reporte', { params }),
-      api.get('/propinas/detalle', { params })
+      api.get('/propinas/reporte', { params, headers: analyticsHeaders() }),
+      api.get('/propinas/detalle', { params, headers: analyticsHeaders() })
     ])
+    if (analyticsToken.value !== tokenAlSolicitar) return
     reportePropinas.value = reporteRes.data
     detallePropinas.value = detalleRes.data
   } catch (error) {
+    if ((error as any)?.response?.status === 403 && analyticsToken.value === tokenAlSolicitar) bloquearAnalytics()
     console.error('Error cargando reporte de propinas:', error)
     showErrorNotification('Error al cargar reporte de propinas')
   } finally {
@@ -841,13 +846,17 @@ const cargarReportePropinas = async (fecha?: string) => {
 }
 
 const cargarAnalyticsDia = async () => {
+  if (!analyticsToken.value) return
+  const tokenAlSolicitar = analyticsToken.value
   loadingAnalyticsDia.value = true
   try {
     const params: Record<string, any> = {}
     if (turnoActivo.value?.id) params.turno_id = turnoActivo.value.id
-    const res = await api.get('/reportes/dia/analytics', { params })
+    const res = await api.get('/reportes/dia/analytics', { params, headers: analyticsHeaders() })
+    if (analyticsToken.value !== tokenAlSolicitar) return
     analyticsDia.value = res.data
   } catch (error) {
+    if ((error as any)?.response?.status === 403 && analyticsToken.value === tokenAlSolicitar) bloquearAnalytics()
     console.error('Error cargando analiticas del dia:', error)
     showErrorNotification('Error al cargar analiticas del dia')
   } finally {
@@ -954,13 +963,26 @@ const turnoMetrics = computed(() => {
   }
 })
 
-// PIN de administrador para VER las analíticas del turno (venta y propinas
-// totales): los datos se cargan igual que antes al entrar a la pestaña, pero
-// se muestran borrosos (blur) hasta que se ingresa un PIN de administrador
-// válido. Se puede navegar entre sub-tabs con los datos borrosos sin pedir
-// PIN; el bloqueo se reactiva cada vez que se vuelve a entrar a la pestaña.
+// El servidor concede acceso temporal tras validar el PIN; los reportes
+// se solicitan solo mientras exista dicha autorización.
 const analyticsPin = useAdminPin('Ver analíticas', 'Ingresa el PIN de un administrador para ver venta y propinas')
 const analyticsUnlocked = ref(false)
+const analyticsToken = ref<string | null>(null)
+let analyticsExpiryTimer: number | undefined
+const analyticsHeaders = () => ({ 'X-Analytics-Token': analyticsToken.value ?? '' })
+
+const bloquearAnalytics = () => {
+  const token = analyticsToken.value
+  if (analyticsExpiryTimer) window.clearTimeout(analyticsExpiryTimer)
+  analyticsExpiryTimer = undefined
+  analyticsUnlocked.value = false
+  analyticsToken.value = null
+  analyticsDia.value = null
+  ticketsDelDia.value = []
+  reportePropinas.value = null
+  detallePropinas.value = null
+  if (token) void api.delete('/auth/analytics-access', { headers: { 'X-Analytics-Token': token } }).catch(() => {})
+}
 const cancelarPin = useAdminPin('Cancelar cuenta', 'Ingresa el PIN de un administrador para cancelar')
 const propinaPin = useAdminPin('Editar propina', 'Ingresa el PIN de un administrador para autorizar')
 const dividirPin = useAdminPin('Dividir cuenta', 'Ingresa el PIN de un administrador para dividir la cuenta')
@@ -968,8 +990,15 @@ const estadoPin = useAdminPin('Cambiar estatus', 'Ingresa el PIN de un administr
 
 const desbloquearAnalytics = async () => {
   try {
-    await analyticsPin.requestPinVerificado((pin) => api.post('/auth/verify-admin-pin', { pin }))
+    const response = await analyticsPin.requestPinVerificado((pin) => api.post('/auth/analytics-access', { pin }))
+    analyticsToken.value = response.data.token
+    if (activeTab.value !== 'propinas') {
+      bloquearAnalytics()
+      return
+    }
     analyticsUnlocked.value = true
+    analyticsExpiryTimer = window.setTimeout(bloquearAnalytics, response.data.expires_in * 1000)
+    await Promise.all([cargarReportePropinas(), cargarAnalyticsDia(), cargarTicketsDelDia()])
   } catch {
     // Modal cancelado: se queda borroso, el usuario puede reintentar con el botón.
   }
@@ -978,19 +1007,16 @@ const desbloquearAnalytics = async () => {
 // Watch para cargar reporte cuando se activa la pestaña
 watch(activeTab, (newTab, oldTab) => {
   if (oldTab === 'propinas') {
-    analyticsUnlocked.value = false
+    bloquearAnalytics()
   }
   if (newTab === 'propinas') {
     subTabReporteDia.value = 'reporte'
-    cargarReportePropinas()
-    cargarAnalyticsDia()
-    cargarTicketsDelDia()
     return
   }
 })
 
 watch(subTabReporteDia, (newSubTab) => {
-  if (activeTab.value === 'propinas') {
+  if (activeTab.value === 'propinas' && analyticsUnlocked.value) {
     cargarAnalyticsDia()
     cargarTicketsDelDia()
   }
@@ -1022,11 +1048,15 @@ const stopTicketsDelDiaAutoRefresh = () => {
 }
 
 const cargarTicketsDelDia = async () => {
+  if (!analyticsToken.value) return
+  const tokenAlSolicitar = analyticsToken.value
   loadingTicketsDelDia.value = true
   try {
-    const res = await api.get('/reportes/dia/tickets')
+    const res = await api.get('/reportes/dia/tickets', { headers: analyticsHeaders() })
+    if (analyticsToken.value !== tokenAlSolicitar) return
     ticketsDelDia.value = res.data
   } catch (error) {
+    if ((error as any)?.response?.status === 403 && analyticsToken.value === tokenAlSolicitar) bloquearAnalytics()
     console.error('Error cargando tickets del dia:', error)
     showErrorNotification('Error al cargar tickets del dia')
   } finally {
@@ -1040,7 +1070,7 @@ const reimprimirTicketDesdeHistorial = async (t: ReporteDiaTicket) => {
 
   printingTicketId.value = t.id
   try {
-    const pedidoRes = await api.get(`/pedidos/${t.id}`)
+    const pedidoRes = await api.get(`/pedidos/${t.id}`, { headers: analyticsHeaders() })
     const pedidoCompleto = pedidoRes.data as PedidoResponse
 
     const result = await printService.printTicket(pedidoCompleto)

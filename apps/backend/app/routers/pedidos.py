@@ -5,17 +5,21 @@ from decimal import Decimal
 from typing import List, Optional
 
 import requests
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import Integer as SAInteger
 from sqlalchemy import cast, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.analytics_access import verificar_acceso
 from app.auth import (
     KdsAuthContext,
     get_current_active_user,
     get_kds_auth_context,
     get_optional_current_user,
+    security,
+    security_optional,
     verificar_pin_admin,
 )
 from app.db.session import get_db
@@ -413,6 +417,15 @@ def list_pedidos(
             query = query.filter(Pedido.estado.in_(estados_kds))
         return query.order_by(Pedido.fecha_creacion.asc()).limit(200).all()
 
+    # El listado operativo no expone el historial financiero. Los tickets
+    # finales se consultan únicamente mediante el reporte autorizado con PIN.
+    if not accesos_efectivos(current_user).intersection(
+        {"mesero", "cocina", "cajero", "administrador"}
+    ):
+        raise HTTPException(status_code=403, detail="No tienes acceso a pedidos")
+    if estado and estado not in EstadoPedido.activos():
+        raise HTTPException(status_code=403, detail="Usa el reporte de tickets autorizado")
+
     # Con autenticación — filtro por turno
     if turno_id:
         query = _query_pedidos_eager(db).filter(Pedido.turno_id == turno_id)
@@ -431,6 +444,8 @@ def list_pedidos(
             query = _query_pedidos_eager(db).filter(
                 Pedido.fecha_creacion >= start_dt, Pedido.fecha_creacion < end_dt
             )
+
+    query = query.filter(Pedido.estado.in_(EstadoPedido.activos()))
 
     # Filtro por sucursal según rol
     if current_user.rol != "administrador":
@@ -468,6 +483,8 @@ def get_pedido(
     pedido_id: int,
     db: Session = Depends(get_db),
     current_user: Optional[Usuario] = Depends(get_optional_current_user),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_optional),
+    x_analytics_token: Optional[str] = Header(default=None),
 ):
     """
     Obtener un pedido específico por ID.
@@ -477,6 +494,18 @@ def get_pedido(
 
     if not pedido:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
+
+    if current_user and not accesos_efectivos(current_user).intersection(
+        {"mesero", "cocina", "cajero", "administrador"}
+    ):
+        raise HTTPException(status_code=403, detail="No tienes acceso a pedidos")
+
+    # El modo KDS legado conserva solo los pedidos activos; el historial
+    # pagado/final exige la misma autorización que el reporte de tickets.
+    if pedido.estado in EstadoPedido.terminales():
+        if current_user is None or credentials is None:
+            raise HTTPException(status_code=403, detail="Autorización de analíticas requerida")
+        verificar_acceso(x_analytics_token, credentials, current_user, db)
 
     # Con auth: cajeros solo ven su sucursal
     if (
@@ -1745,7 +1774,9 @@ async def imprimir_ticket_pedido(
     pedido_id: int,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("mesero", "cajero", "administrador")),
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    x_analytics_token: Optional[str] = Header(default=None),
 ):
     """
     Imprimir el ticket de un pedido manualmente.
@@ -1754,6 +1785,9 @@ async def imprimir_ticket_pedido(
     pedido = db.query(Pedido).filter(Pedido.id == pedido_id).first()
     if not pedido:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
+
+    if pedido.estado in EstadoPedido.terminales():
+        verificar_acceso(x_analytics_token, credentials, current_user, db)
 
     # Validar que el pedido tiene artículos
     if not pedido.articulos_pedido:
