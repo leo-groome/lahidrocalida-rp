@@ -1608,23 +1608,23 @@ async def actualizar_articulos_pedido(
     if "articulos" not in data or not isinstance(data["articulos"], list):
         raise HTTPException(status_code=400, detail="Se requiere campo 'articulos' como lista")
 
-    # Borrar un artículo (cantidad=0): dos caminos según de dónde viene la
-    # request. Desde la tablet del propio mesero (MeseroView) solo se permite
-    # mientras el pedido sigue 'pendiente' — sin PIN, es su propio pedido
-    # recién tomado. Desde caja (cajero/administrador editando una mesa) no
-    # hay esa restricción de estado, pero sí exige PIN de un administrador
-    # activo — ahí es donde de verdad se necesita el control, porque no hay
-    # cajero fijo y cualquier mesero puede estar usando esa sesión.
+    # Solo el dueño con permiso de Meseros puede borrar sin PIN mientras
+    # el pedido está pendiente. La autorización depende de la cuenta y el
+    # pedido, nunca de la pantalla declarada por el cliente.
     hay_eliminaciones = any(a.get("cantidad") == 0 for a in data["articulos"])
     admin_autorizador = None
     if hay_eliminaciones:
-        if current_user.rol == "mesero":
-            if pedido.estado != EstadoPedido.PENDIENTE:
+        accesos = accesos_efectivos(current_user)
+        excepcion_mesero = (
+            "mesero" in accesos
+            and pedido.usuario_id == current_user.id
+            and pedido.estado == EstadoPedido.PENDIENTE
+        )
+        if not excepcion_mesero:
+            if not accesos.intersection({"cajero", "administrador"}):
                 raise HTTPException(
-                    status_code=403,
-                    detail="Solo se pueden borrar artículos de un pedido pendiente",
+                    status_code=403, detail="No puedes borrar artículos de este pedido"
                 )
-        else:
             admin_autorizador = await verificar_pin_admin(
                 db, data.get("pin_autorizacion"), request, current_user
             )

@@ -37,7 +37,7 @@ def _crear_pedido_con_articulo(db_session, seed):
 def test_mesero_borra_articulo_de_pedido_pendiente_sin_pin(como_rol, seed, db_session, admin_pin):
     pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
 
-    r = como_rol("mesero").put(
+    r = como_rol("mesero", id=seed["usuario"].id).put(
         f"/pedidos/{pedido.id}/actualizar-articulos",
         json={"articulos": [{"id": articulo.id, "cantidad": 0}]},
     )
@@ -156,3 +156,35 @@ def test_pin_incorrecto_repetido_dispara_rate_limit(client, admin_pin):
     # Ni siquiera el PIN correcto pasa mientras el presupuesto está agotado
     r = client.post("/auth/verify-admin-pin", json={"pin": admin_pin["pin"]})
     assert r.status_code == 429
+
+
+def test_mesero_con_caja_revocado_de_meseros_necesita_pin(como_rol, seed, db_session, admin_pin):
+    pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
+    cliente = como_rol("mesero", id=seed["usuario"].id, puede_meseros=False, puede_caja=True)
+    r = cliente.put(
+        f"/pedidos/{pedido.id}/actualizar-articulos",
+        json={"articulos": [{"id": articulo.id, "cantidad": 0}]},
+    )
+    assert r.status_code == 400
+    db_session.refresh(articulo)
+    assert articulo.cantidad == 1
+
+
+def test_mesero_no_puede_borrar_pedido_ajeno(como_rol, seed, db_session, admin_pin):
+    pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
+    r = como_rol("mesero").put(
+        f"/pedidos/{pedido.id}/actualizar-articulos",
+        json={"articulos": [{"id": articulo.id, "cantidad": 0}]},
+    )
+    assert r.status_code == 403
+
+
+def test_cajero_con_meseros_puede_borrar_pedido_propio_pendiente(
+    como_rol, seed, db_session, admin_pin
+):
+    pedido, articulo = _crear_pedido_con_articulo(db_session, seed)
+    r = como_rol("cajero", id=seed["usuario"].id, puede_meseros=True).put(
+        f"/pedidos/{pedido.id}/actualizar-articulos",
+        json={"articulos": [{"id": articulo.id, "cantidad": 0}]},
+    )
+    assert r.status_code == 200
