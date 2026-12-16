@@ -126,8 +126,17 @@ export const usePedidosStore = defineStore('pedidos', () => {
 
   // Acciones
   let lastFullSync = 0
+  let authGeneration = 0
+  let blockedCredential: string | null = null
+
+  function currentCredential(): string | null {
+    if (typeof localStorage === 'undefined') return null
+    return localStorage.getItem('token') || localStorage.getItem('kds_device_token')
+  }
 
   function markAuthBlocked(message = 'Credenciales inválidas o revocadas'): void {
+    authGeneration++
+    blockedCredential = currentCredential()
     authBlocked.value = true
     error.value = message
     pedidos.value = []
@@ -136,18 +145,25 @@ export const usePedidosStore = defineStore('pedidos', () => {
   }
 
   async function loadInitialData(showLoading = true): Promise<void> {
+    const credential = currentCredential()
+    const newCredential = authBlocked.value && !!credential && credential !== blockedCredential
+    if (authBlocked.value && !newCredential) return
+    const generation = authGeneration
     if (showLoading) loading.value = true
 
     try {
       console.log('🔄 Cargando datos de pedidos...')
       lastFullSync = Date.now()
       const { data } = await api.get<PedidoResponse[]>('/pedidos')
+      if (generation !== authGeneration || credential !== currentCredential()) return
       pedidos.value = data
       error.value = null
       authBlocked.value = false
+      blockedCredential = null
       lastUpdate.value = new Date()
       console.log(`✅ ${data.length} pedidos cargados`)
     } catch (e: any) {
+      if (generation !== authGeneration || credential !== currentCredential()) return
       const status = e?.response?.status
       const detail = e?.response?.data?.detail || 'Error cargando pedidos'
       if (status === 401 || status === 403) {
@@ -157,7 +173,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
       }
       console.error('❌ Error cargando datos:', e)
     } finally {
-      if (showLoading) loading.value = false
+      if (showLoading && generation === authGeneration) loading.value = false
     }
   }
 
@@ -552,16 +568,15 @@ export const usePedidosStore = defineStore('pedidos', () => {
 
   // Refresh manual/polling: siempre recarga — la DB es la fuente de verdad
   async function refreshPedidos(): Promise<void> {
-    if (authBlocked.value) return
     await loadInitialData(false) // No mostrar loading en refrescos de polling
   }
 
   // Reset del store
   function $reset(): void {
+    authGeneration++
     pedidos.value = []
     loading.value = false
-    error.value = null
-    authBlocked.value = false
+    if (!authBlocked.value) error.value = null
     lastUpdate.value = null
     wsClientType.value = null
     disconnectWebSocket()

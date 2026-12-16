@@ -65,6 +65,9 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
+  // Sin permisos verificados no se habilita una ruta privada durante un fallo
+  // de red; la sesión se conserva para reintentar al recuperar la conexión.
+  if (to.meta.requiresAuth && !auth.user) return false
 
   const denegado = to.meta.modulo
     ? !auth.tieneAcceso(to.meta.modulo as Modulo)

@@ -126,11 +126,17 @@ export const useAuthStore = defineStore('auth', {
         this.expireSession()
         return
       }
+      const tokenConsultado = this.token
       try {
         const { data } = await api.get('/auth/me')
+        if (this.token !== tokenConsultado) return
         this.user = data as Usuario
-      } catch (e) {
-        this.logout()
+      } catch (e: any) {
+        if (this.token !== tokenConsultado) return
+        const status = e?.response?.status
+        if (status === 401 || status === 403 || (status === 400 && e?.response?.data?.detail === 'Usuario inactivo')) {
+          this.expireSession()
+        }
       }
     },
     logout() {

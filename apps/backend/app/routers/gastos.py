@@ -955,7 +955,7 @@ def get_historial_precios(
     if not articulo:
         raise HTTPException(status_code=404, detail="Artículo no encontrado")
 
-    rows = (
+    query = (
         db.query(
             Gasto.fecha_gasto,
             GastoDetalle.precio_unitario,
@@ -966,10 +966,10 @@ def get_historial_precios(
         .join(Gasto)
         .join(Proveedor)
         .filter(GastoDetalle.articulo_id == articulo_id)
-        .order_by(Gasto.fecha_gasto.desc())
-        .limit(limit)
-        .all()
     )
+    if current_user.rol != "administrador":
+        query = query.filter(Gasto.sucursal_id == current_user.sucursal_id)
+    rows = query.order_by(Gasto.fecha_gasto.desc()).limit(limit).all()
 
     items = [
         HistorialPrecioItem(

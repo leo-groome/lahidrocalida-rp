@@ -82,6 +82,55 @@ describe('pedidosKDS (VAL-292)', () => {
 })
 
 describe('WebSocket operativo en Mesero y eventos terminales', () => {
+  it('descarta respuestas en vuelo al revocar acceso y permanece bloqueado', async () => {
+    vi.mocked(api.get).mockReset()
+    let resolver!: (value: any) => void
+    vi.mocked(api.get).mockImplementationOnce(() => new Promise((resolve) => { resolver = resolve }))
+    const store = usePedidosStore()
+    const pendiente = store.loadInitialData()
+    store.markAuthBlocked('Acceso revocado')
+    resolver({ data: [pedido({ id: 42 })] })
+    await pendiente
+    expect(store.authBlocked).toBe(true)
+    expect(store.pedidos).toEqual([])
+    expect(store.error).toBe('Acceso revocado')
+    await store.loadInitialData()
+    expect(api.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('solo recupera el tablero con otra credencial verificada y descarta solicitudes antiguas', async () => {
+    const storage = new Map<string, string>([['token', 'sesion-vieja']])
+    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null })
+    try {
+      vi.mocked(api.get).mockReset()
+      let resolverAnterior!: (value: any) => void
+      vi.mocked(api.get).mockImplementationOnce(() => new Promise((resolve) => { resolverAnterior = resolve }))
+      const store = usePedidosStore()
+      const pendiente = store.loadInitialData()
+      store.markAuthBlocked('Acceso revocado')
+      store.$reset()
+      await store.loadInitialData()
+      expect(api.get).toHaveBeenCalledTimes(1)
+      expect(store.authBlocked).toBe(true)
+
+      storage.set('token', 'sesion-nueva')
+      vi.mocked(api.get).mockRejectedValueOnce({ response: { status: 503 } })
+      await store.loadInitialData()
+      expect(store.authBlocked).toBe(true)
+      expect(store.pedidos).toEqual([])
+      vi.mocked(api.get).mockResolvedValueOnce({ data: [pedido({ id: 43 })] })
+      await store.loadInitialData()
+      expect(store.authBlocked).toBe(false)
+      expect(store.pedidos.map(p => p.id)).toEqual([43])
+
+      resolverAnterior({ data: [pedido({ id: 42 })] })
+      await pendiente
+      expect(store.pedidos.map(p => p.id)).toEqual([43])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('en mesero preserva total y precio_cobrado ante eventos WS operativos sin importes', async () => {
     const handlers: Record<string, (data: any) => void> = {}
     vi.mocked(websocketService.on).mockImplementation((event: string, cb: any) => {

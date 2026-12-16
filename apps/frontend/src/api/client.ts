@@ -19,7 +19,7 @@ api.interceptors.request.use(async (config) => {
     // segunda barrera evita mandar un request con un JWT ya vencido.
     if (isTokenExpired(token)) {
       const { useAuthStore } = await import('../stores/auth')
-      useAuthStore().expireSession()
+      if (localStorage.getItem('token') === token) useAuthStore().expireSession()
       return Promise.reject(new axios.CanceledError('Sesión expirada'))
     }
     config.headers.Authorization = `Bearer ${token}`
@@ -64,9 +64,12 @@ api.interceptors.response.use(
   async (error) => {
     if (error.response?.status === 401) {
       const url: string = error.config?.url ?? ''
-      if (!isCredentialEndpoint(url) && localStorage.getItem('token')) {
+      const headers = error.config?.headers
+      const authorization = headers?.get?.('Authorization') ?? headers?.Authorization ?? headers?.authorization
+      const currentToken = localStorage.getItem('token')
+      if (!isCredentialEndpoint(url) && currentToken && authorization === `Bearer ${currentToken}`) {
         const { useAuthStore } = await import('../stores/auth')
-        useAuthStore().expireSession()
+        if (localStorage.getItem('token') === currentToken) useAuthStore().expireSession()
       }
     }
     return Promise.reject(error)

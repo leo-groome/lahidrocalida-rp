@@ -373,3 +373,10 @@ cierra la conexión con código recuperable 1011 sin enviar eventos; el cliente
 puede reconectar. La revocación comprobada mantiene el cierre 4003 y bloquea el
 acceso. Antes de desplegar, verificar recuperación y revocación en las pantallas
 KDS reales, además del inventario y activación indicados arriba.
+
+La revalidación del portal conserva la sesión y los últimos permisos conocidos
+ante errores temporales; sin permisos previamente verificados no abre rutas
+privadas. Una revocación confirmada sigue invalidando el acceso. El historial
+de precios filtra por sucursal para Caja y Compras; Administración conserva la
+consulta global. El KDS descarta respuestas anteriores al bloqueo y requiere
+validar una credencial nueva antes de recuperar los pedidos.
