@@ -362,3 +362,14 @@ Los eventos de impresión requieren sucursal. El canal compartido de Caja no
 difunde tickets finales: la impresión de históricos debe realizarla el cliente
 autorizado tras obtener el pedido con el grant de analíticas. Validar el servicio
 de impresión específico de cada instalación antes de desplegar.
+
+VAL-297 restringe las lecturas de gastos a Administración, Compras y cuentas con
+acceso a Caja. Administración y Compras conservan el acceso a nómina; Caja solo
+accede a gastos operativos, sin consultar ni modificar nómina o sus adjuntos.
+El arqueo continúa calculando el efectivo esperado en el backend.
+
+Si falla temporalmente la consulta de autorización de WebSocket, el servidor
+cierra la conexión con código recuperable 1011 sin enviar eventos; el cliente
+puede reconectar. La revocación comprobada mantiene el cierre 4003 y bloquea el
+acceso. Antes de desplegar, verificar recuperación y revocación en las pantallas
+KDS reales, además del inventario y activación indicados arriba.

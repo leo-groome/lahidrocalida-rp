@@ -175,3 +175,56 @@ def test_ws_cierra_cuando_expira_token_ya_conectado(client, seed):
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_text()
         assert exc.value.code == 4003
+
+
+def test_ws_error_temporal_ping_reconecta_sin_revocar(client, seed, monkeypatch):
+    from app import websocket_routes
+
+    original = websocket_routes._resolve_user_from_token
+    fallar = False
+
+    def resolver(token, db):
+        if fallar:
+            raise RuntimeError("BD temporalmente inaccesible")
+        return original(token, db)
+
+    monkeypatch.setattr(websocket_routes, "_resolve_user_from_token", resolver)
+    token = _jwt_para(seed["usuario"].id)
+    with client.websocket_connect("/ws/mesero") as ws:
+        ws.send_json({"type": "auth", "token": token})
+        assert ws.receive_json()["type"] == "connection_established"
+        fallar = True
+        ws.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 1011
+    fallar = False
+    with client.websocket_connect("/ws/mesero") as ws:
+        ws.send_json({"type": "auth", "token": token})
+        assert ws.receive_json()["type"] == "connection_established"
+
+
+def test_ws_error_temporal_broadcast_cierra_socket(client, seed, monkeypatch):
+    from app import websocket_routes
+    from app.websocket_manager import websocket_manager
+
+    original = websocket_routes._resolve_user_from_token
+    fallar = False
+
+    def resolver(token, db):
+        if fallar:
+            raise RuntimeError("BD temporalmente inaccesible")
+        return original(token, db)
+
+    monkeypatch.setattr(websocket_routes, "_resolve_user_from_token", resolver)
+    with client.websocket_connect("/ws/mesero") as ws:
+        ws.send_json({"type": "auth", "token": _jwt_para(seed["usuario"].id)})
+        assert ws.receive_json()["type"] == "connection_established"
+        fallar = True
+        client.portal.call(
+            websocket_manager.notify_pedido_created,
+            {"id": 1, "sucursal_id": seed["usuario"].sucursal_id},
+        )
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 1011

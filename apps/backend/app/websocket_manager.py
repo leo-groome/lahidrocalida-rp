@@ -153,7 +153,7 @@ class WebSocketManager:
             )
 
             # Enviar mensaje de bienvenida
-            await self._send_to_connection(
+            sent = await self._send_to_connection(
                 connection_info,
                 {
                     "type": "connection_established",
@@ -161,7 +161,7 @@ class WebSocketManager:
                 },
             )
 
-            return True
+            return sent
 
         except Exception as e:
             logger.error(f"Error connecting WebSocket: {e}")
@@ -178,7 +178,17 @@ class WebSocketManager:
     async def _send_to_connection(self, connection: ConnectionInfo, message: dict):
         """Enviar mensaje a una conexión específica"""
         try:
-            if not await run_in_threadpool(connection.authorized):
+            permitted = await run_in_threadpool(connection.authorized)
+        except Exception:
+            logger.exception("No se pudo verificar acceso WebSocket")
+            try:
+                await connection.websocket.close(code=1011, reason="Error temporal de verificación")
+            except Exception:
+                pass
+            await self.disconnect(connection.websocket)
+            return False
+        try:
+            if not permitted:
                 await connection.websocket.close(code=4003, reason="Acceso revocado")
                 await self.disconnect(connection.websocket)
                 return False
@@ -186,6 +196,11 @@ class WebSocketManager:
             return True
         except Exception as e:
             logger.warning(f"Failed to send message to connection {connection.user_id}: {e}")
+            try:
+                await connection.websocket.close(code=1011, reason="Error temporal de conexión")
+            except Exception:
+                pass
+            await self.disconnect(connection.websocket)
             return False
 
     async def _broadcast_to_group(

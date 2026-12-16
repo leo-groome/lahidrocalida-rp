@@ -196,7 +196,8 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
                     permitted = await run_in_threadpool(authorized)
                 except Exception:
                     logger.exception("No se pudo verificar el acceso WebSocket")
-                    permitted = False
+                    await websocket.close(code=1011, reason="Error temporal de verificación")
+                    break
                 if not permitted:
                     await websocket.close(code=4003, reason="Acceso revocado")
                     break
