@@ -82,6 +82,35 @@ describe('pedidosKDS (VAL-292)', () => {
 })
 
 describe('WebSocket operativo en Mesero y eventos terminales', () => {
+  it('revocar Cocina bloquea su canal pero permite Caja tras verificar permisos vigentes', async () => {
+    const storage = new Map([['token', 'sesion']])
+    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null })
+    try {
+      vi.mocked(api.get).mockReset()
+      const store = usePedidosStore()
+      let resolver!: (value: any) => void
+      vi.mocked(api.get).mockImplementationOnce(() => new Promise(resolve => { resolver = resolve }))
+      const antigua = store.loadInitialData(true, 'kds')
+      store.markAuthBlocked('Acceso revocado', 'kds')
+      await store.loadInitialData(true, 'kds')
+      expect(api.get).toHaveBeenCalledTimes(1)
+      vi.mocked(api.get).mockResolvedValueOnce({ data: { rol: 'mesero', puede_caja: true, puede_cocina: false } })
+      vi.mocked(api.get).mockResolvedValueOnce({ data: [pedido({ id: 50 })] })
+      await store.loadInitialData(true, 'caja')
+      expect(store.authBlocked).toBe(false)
+      expect(store.pedidos.map(p => p.id)).toEqual([50])
+      resolver({ data: [pedido({ id: 42 })] })
+      await antigua
+      expect(store.pedidos.map(p => p.id)).toEqual([50])
+      await store.loadInitialData(true, 'kds')
+      expect(api.get).toHaveBeenCalledTimes(3)
+      expect(store.authBlocked).toBe(true)
+      expect(store.pedidos).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('descarta respuestas en vuelo al revocar acceso y permanece bloqueado', async () => {
     vi.mocked(api.get).mockReset()
     let resolver!: (value: any) => void

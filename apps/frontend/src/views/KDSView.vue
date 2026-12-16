@@ -192,7 +192,7 @@ onMounted(async () => {
       return
     }
 
-    await pedidosStore.loadInitialData()
+    await pedidosStore.loadInitialData(true, 'kds')
     inicializado.value = true
     if (pedidosStore.authBlocked) {
       return

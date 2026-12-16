@@ -380,3 +380,7 @@ privadas. Una revocación confirmada sigue invalidando el acceso. El historial
 de precios filtra por sucursal para Caja y Compras; Administración conserva la
 consulta global. El KDS descarta respuestas anteriores al bloqueo y requiere
 validar una credencial nueva antes de recuperar los pedidos.
+Si se revoca únicamente un canal WebSocket de una cuenta con varios módulos,
+el módulo revocado permanece bloqueado y otro módulo puede sincronizar después
+de consultar nuevamente sus permisos al servidor. Si no se pueden verificar
+los permisos durante el primer inicio de sesión, el formulario permite reintentar.

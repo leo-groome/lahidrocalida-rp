@@ -195,7 +195,7 @@ onMounted(async () => {
   
   try {
     // Cargar datos iniciales del store PRIMERO - esto incluye pedidos para mesas
-    await pedidosStore.loadInitialData()
+    await pedidosStore.loadInitialData(true, 'mesero')
     
     // Marcar pedidos como listos ANTES de cargar platillos para que el watcher
     // pueda abrir el modal si alguien lo intentó mientras cargaban

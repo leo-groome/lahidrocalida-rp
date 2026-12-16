@@ -368,7 +368,7 @@ onMounted(async () => {
 
   try {
     // Cargar datos iniciales
-    await pedidosStore.loadInitialData()
+    await pedidosStore.loadInitialData(true, 'caja')
 
     // Cargar turno activo
     await cargarTurnoActivo()

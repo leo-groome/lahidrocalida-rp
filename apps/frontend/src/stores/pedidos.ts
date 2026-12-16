@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { api } from '@/api/client'
 import { websocketService } from '@/services/websocket'
 import { enviarOEncolar } from '@/services/offlineQueue'
+import { tieneAccesoModulo } from '@/utils/permisos'
 import type { PedidoResponse } from '@/types'
 import { EstadoPedido, EstadoArticuloPedido, ESTADOS_PEDIDO_FINALES, TIPO_ORDEN_UBER } from '@/constants/estados'
 
@@ -128,15 +129,19 @@ export const usePedidosStore = defineStore('pedidos', () => {
   let lastFullSync = 0
   let authGeneration = 0
   let blockedCredential: string | null = null
+  let blockedChannel: WsClientType | null = null
+  const revokedChannels = new Set<WsClientType>()
 
   function currentCredential(): string | null {
     if (typeof localStorage === 'undefined') return null
     return localStorage.getItem('token') || localStorage.getItem('kds_device_token')
   }
 
-  function markAuthBlocked(message = 'Credenciales inválidas o revocadas'): void {
+  function markAuthBlocked(message = 'Credenciales inválidas o revocadas', channel: WsClientType | null = null): void {
     authGeneration++
     blockedCredential = currentCredential()
+    blockedChannel = channel
+    if (channel) revokedChannels.add(channel)
     authBlocked.value = true
     error.value = message
     pedidos.value = []
@@ -144,14 +149,30 @@ export const usePedidosStore = defineStore('pedidos', () => {
     disconnectWebSocket()
   }
 
-  async function loadInitialData(showLoading = true): Promise<void> {
+  async function loadInitialData(showLoading = true, channel: WsClientType | null = wsClientType.value): Promise<void> {
+    if (channel) wsClientType.value = channel
+    if (!authBlocked.value && channel && revokedChannels.has(channel)) {
+      markAuthBlocked('Acceso revocado', channel)
+      return
+    }
     const credential = currentCredential()
     const newCredential = authBlocked.value && !!credential && credential !== blockedCredential
-    if (authBlocked.value && !newCredential) return
+    const otherChannel = authBlocked.value && blockedChannel && channel && channel !== blockedChannel && !!localStorage.getItem('token')
+    if (authBlocked.value && !newCredential && !otherChannel) return
     const generation = authGeneration
     if (showLoading) loading.value = true
 
     try {
+      if (otherChannel || (channel && revokedChannels.has(channel))) {
+        const { data: user } = await api.get('/auth/me')
+        if (generation !== authGeneration || credential !== currentCredential()) return
+        const modulo = channel === 'kds' ? 'cocina' : channel
+        if (!modulo || !tieneAccesoModulo(user, modulo)) {
+          markAuthBlocked('Acceso revocado', channel)
+          return
+        }
+        revokedChannels.delete(channel!)
+      }
       console.log('🔄 Cargando datos de pedidos...')
       lastFullSync = Date.now()
       const { data } = await api.get<PedidoResponse[]>('/pedidos')
@@ -159,7 +180,9 @@ export const usePedidosStore = defineStore('pedidos', () => {
       pedidos.value = data
       error.value = null
       authBlocked.value = false
+      if (newCredential) revokedChannels.clear()
       blockedCredential = null
+      blockedChannel = null
       lastUpdate.value = new Date()
       console.log(`✅ ${data.length} pedidos cargados`)
     } catch (e: any) {
@@ -180,6 +203,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
 
   async function initWebSocket(clientType: WsClientType): Promise<boolean> {
     wsClientType.value = clientType // Guardar el tipo de cliente
+    if (authBlocked.value) return false
     console.log(`🔌 Store configurado para cliente tipo: ${wsClientType.value}`)
 
     try {
@@ -306,7 +330,8 @@ export const usePedidosStore = defineStore('pedidos', () => {
     })
 
     websocketService.on('auth_revoked', (data: any) => {
-      markAuthBlocked(data?.reason || 'Credenciales inválidas o revocadas')
+      const channel = data?.code === 4003 && localStorage.getItem('token') ? wsClientType.value : null
+      markAuthBlocked(data?.reason || 'Credenciales inválidas o revocadas', channel)
     })
   }
 

@@ -267,7 +267,7 @@ onMounted(async () => {
     return
   }
   try {
-    await pedidosStore.loadInitialData()
+    await pedidosStore.loadInitialData(true, 'kds')
     await cargarPlatillos()
     await pedidosStore.initWebSocket('kds')
     
