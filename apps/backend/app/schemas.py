@@ -6,12 +6,34 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 
+class ActualizarArticuloPedido(BaseModel):
+    id: int = Field(gt=0, strict=True)
+    cantidad: int = Field(ge=0, strict=True)
+    modificaciones: Optional[str] = None
+
+
+class ActualizarArticulosPedidoRequest(BaseModel):
+    articulos: list[ActualizarArticuloPedido]
+    pin_autorizacion: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validar_ids_unicos(self):
+        ids = [articulo.id for articulo in self.articulos]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Los IDs de artículos deben ser únicos")
+        return self
+
+
 # ===== SCHEMAS PARA USUARIOS =====
 class UsuarioBase(BaseModel):
     nombre: str
     rol: str
     activo: bool = True
     sucursal_id: int
+    # Permisos independientes del portal del personal (VAL-289).
+    puede_cocina: bool = False
+    puede_meseros: bool = False
+    puede_caja: bool = False
 
 
 class UsuarioCreate(UsuarioBase):
@@ -24,6 +46,9 @@ class UsuarioUpdate(BaseModel):
     activo: Optional[bool] = None
     sucursal_id: Optional[int] = None
     pin: Optional[str] = None  # PIN opcional para updates
+    puede_cocina: Optional[bool] = None
+    puede_meseros: Optional[bool] = None
+    puede_caja: Optional[bool] = None
 
 
 class UsuarioResponse(UsuarioBase):
@@ -154,6 +179,33 @@ class ArticuloPedidoResponse(ArticuloPedidoBase):
 
     class Config:
         from_attributes = True
+
+
+class PlatilloKds(BaseModel):
+    id: int
+    nombre: str
+    categoria: str
+    kds_name: Optional[str] = None
+
+
+class ArticuloKds(BaseModel):
+    id: int
+    platillo_id: int
+    cantidad: int
+    modificaciones: Optional[str] = None
+    estado_item: str
+    platillo: PlatilloKds
+
+
+class PedidoKds(BaseModel):
+    id: int
+    numero_display: str
+    mesa: Optional[str] = None
+    estado: str
+    tipo_orden: str
+    sucursal_id: int
+    fecha_creacion: datetime
+    articulos_pedido: List[ArticuloKds]
 
 
 class PedidoBase(BaseModel):

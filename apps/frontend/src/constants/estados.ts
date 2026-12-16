@@ -51,3 +51,16 @@ export const ESTADOS_PEDIDO_FINALES: readonly EstadoPedido[] = [
 
 /** Tipo de orden del canal Uber Eats (se cobra fuera de Caja). */
 export const TIPO_ORDEN_UBER = 'uber_eats'
+
+/**
+ * Categorías de `Platillo.categoria` que no requieren preparación de cocina
+ * (se sirven directo, sin pasar por KDS). Catálogo cerrado via dropdown en
+ * AdminModals.vue — si se agrega una categoría de bebida nueva ahí, agregarla
+ * aquí también.
+ */
+export const CATEGORIAS_SIN_COCINA: readonly string[] = ['Bebidas', 'Aguas', 'Refrescos']
+
+/** Un artículo de pedido no requiere pasar por cocina/KDS. */
+export function esBebida(categoria: string | null | undefined): boolean {
+  return CATEGORIAS_SIN_COCINA.includes(categoria || '')
+}

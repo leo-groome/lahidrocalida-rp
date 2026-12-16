@@ -13,12 +13,18 @@ from PIL import Image
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
 
-from app.models import Gasto, GastoAdjunto, Pedido, Turno, Usuario
+from app.models import ArticuloPedido, Gasto, GastoAdjunto, Pedido, Sucursal, Turno, Usuario
 from app.routers.gasto_adjuntos import subir_adjunto
 from app.routers.gastos import create_gasto
-from app.routers.pedidos import update_pedido
+from app.routers.pedidos import actualizar_articulos_pedido, create_pedido, update_pedido
 from app.routers.turnos import cerrar_turno
-from app.schemas import GastoCreate, PedidoUpdate, TurnoCierreRequest
+from app.schemas import (
+    ActualizarArticulosPedidoRequest,
+    GastoCreate,
+    PedidoCreate,
+    PedidoUpdate,
+    TurnoCierreRequest,
+)
 from app.services.storage import LocalStorage
 
 
@@ -169,3 +175,129 @@ def test_cierre_concurrente_con_entrega_no_pierde_uber(db_engine, seed):
             assert code == 409
             assert pedido.estado == "listo"
             assert turno.pedidos_uber == 0 and turno.ventas_uber == 0
+
+
+def test_actualizar_articulos_concurrente_mantiene_total_consistente(db_engine, seed):
+    postgres(db_engine)
+    factory = sessionmaker(bind=db_engine)
+    with factory() as db:
+        pedido = Pedido(
+            numero_display="ED1",
+            tipo_orden="aqui",
+            estado="pendiente",
+            total=Decimal("400"),
+            sucursal_id=seed["sucursal"].id,
+            usuario_id=seed["usuario"].id,
+        )
+        db.add(pedido)
+        db.flush()
+        a1 = ArticuloPedido(
+            pedido_id=pedido.id,
+            platillo_id=seed["platillos"][0].id,
+            cantidad=2,
+            precio_cobrado=Decimal("200"),
+            estado_item="pendiente",
+        )
+        a2 = ArticuloPedido(
+            pedido_id=pedido.id,
+            platillo_id=seed["platillos"][1].id,
+            cantidad=2,
+            precio_cobrado=Decimal("200"),
+            estado_item="pendiente",
+        )
+        db.add_all([a1, a2])
+        db.commit()
+        pid, a1_id, a2_id = pedido.id, a1.id, a2.id
+
+    barrier = Barrier(2)
+
+    def editar(articulo_id: int, nueva_cantidad: int):
+        with factory() as db:
+            user = db.get(Usuario, seed["usuario"].id)
+            barrier.wait(timeout=10)
+            asyncio.run(
+                actualizar_articulos_pedido(
+                    pid,
+                    ActualizarArticulosPedidoRequest(
+                        articulos=[{"id": articulo_id, "cantidad": nueva_cantidad}]
+                    ),
+                    Request({"type": "http"}),
+                    db,
+                    user,
+                )
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(editar, a1_id, 3)
+        f2 = pool.submit(editar, a2_id, 1)
+        f1.result(timeout=15)
+        f2.result(timeout=15)
+
+    with factory() as db:
+        pedido = db.get(Pedido, pid)
+        cantidades = {a.id: (a.cantidad, a.precio_cobrado) for a in pedido.articulos_pedido}
+        assert cantidades[a1_id] == (3, Decimal("300.00"))
+        assert cantidades[a2_id] == (1, Decimal("100.00"))
+        assert pedido.total == Decimal("400.00")
+
+
+def test_creacion_pedido_concurrente_idempotente_y_aislada(db_engine, seed):
+    postgres(db_engine)
+    factory = sessionmaker(bind=db_engine)
+    req_id = str(uuid4())
+    with factory() as db:
+        suc = Sucursal(nombre="Sucursal Concurrencia")
+        db.add(suc)
+        db.flush()
+        mesero_1 = Usuario(
+            nombre="Mesero Uno",
+            pin="x",
+            rol="mesero",
+            sucursal_id=suc.id,
+            activo=True,
+            puede_meseros=True,
+        )
+        otro = Usuario(
+            nombre="Otro Mesero",
+            pin="y",
+            rol="mesero",
+            sucursal_id=suc.id,
+            activo=True,
+            puede_meseros=True,
+        )
+        db.add_all([mesero_1, otro])
+        db.flush()
+        turno = Turno(
+            sucursal_id=suc.id,
+            usuario_id=mesero_1.id,
+            estado="abierto",
+            total_inicial=Decimal("100"),
+        )
+        db.add(turno)
+        db.commit()
+        mesero_1_id, otro_id = mesero_1.id, otro.id
+
+    payload = PedidoCreate(
+        tipo_orden="aqui",
+        mesa="5",
+        client_request_id=req_id,
+        articulos=[{"platillo_id": seed["platillos"][0].id, "cantidad": 1}],
+    )
+    barrier = Barrier(2)
+
+    def crear_mismo_usuario():
+        with factory() as db:
+            user = db.get(Usuario, mesero_1_id)
+            barrier.wait(timeout=10)
+            return asyncio.run(create_pedido(payload, db, user)).id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ids = list(pool.map(lambda _: crear_mismo_usuario(), range(2)))
+
+    assert ids[0] == ids[1]
+    with factory() as db:
+        assert db.query(Pedido).filter(Pedido.client_request_id == req_id).count() == 1
+        otro_user = db.get(Usuario, otro_id)
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(create_pedido(payload, db, otro_user))
+        assert exc.value.status_code == 403

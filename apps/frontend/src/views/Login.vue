@@ -130,6 +130,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api/client'
+import { iniciarSesionPersonal } from '@/utils/login-flow'
 import NipKeypad from '@/components/NipKeypad.vue'
 import InstallPWA from '@/components/InstallPWA.vue'
 
@@ -195,16 +196,15 @@ function selectUser(user: StaffUser) {
 function routeByRole() {
   const redirect = route.query.redirect as string | undefined
   if (redirect) {
-    router.replace(redirect)
-    return
+    return router.replace(redirect)
   }
   switch (auth.role) {
-    case 'cajero': router.replace({ name: 'caja' }); break
-    case 'mesero': router.replace({ name: 'mesero' }); break
-    case 'cocina': router.replace({ name: 'kds-manager' }); break
-    case 'compras': router.replace({ name: 'registro-rapido' }); break
-    case 'administrador': router.replace({ name: 'admin-hub' }); break
-    default: router.replace({ name: 'mesero' })
+    // VAL-289: staff (mesero/cajero/cocina) llega al portal del personal, no
+    // directo a un módulo que ya podría no tener habilitado.
+    case 'cajero': case 'mesero': case 'cocina': case 'compras':
+      return router.replace({ name: 'personal-hub' })
+    case 'administrador': return router.replace({ name: 'admin-hub' })
+    default: return router.replace({ name: 'personal-hub' })
   }
 }
 
@@ -213,10 +213,12 @@ async function handleNipConfirm(pin: string) {
   loadingLogin.value = true
   nipError.value = null
   try {
-    await auth.login(String(selectedUser.value.id), pin)
-    routeByRole()
-  } catch {
-    nipError.value = auth.error || 'NIP incorrecto'
+    nipError.value = await iniciarSesionPersonal(
+      () => auth.login(String(selectedUser.value!.id), pin),
+      routeByRole,
+      () => auth.error,
+    )
+  } finally {
     loadingLogin.value = false
   }
 }

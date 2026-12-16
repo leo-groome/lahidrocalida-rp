@@ -3,18 +3,22 @@ eager loading en /pedidos, caché de catálogos y proyecciones de columnas."""
 
 
 class TestListPedidos:
-    def test_kds_sin_n_mas_uno(self, client, query_counter):
-        """Path KDS público (sin auth): 20 pedidos x 3 artículos deben
-        resolverse en <=4 queries, no 1+3N."""
+    def test_kds_sin_n_mas_uno(self, client, como_rol, seed, admin_pin, query_counter):
+        """KDS autenticado: las líneas no deben generar consultas N+1."""
+        admin_client = como_rol("administrador", id=admin_pin["usuario"].id)
+        device = admin_client.post(
+            "/admin/kds-devices", json={"nombre": "TV", "sucursal_id": seed["sucursal"].id}
+        ).json()
         query_counter["n"] = 0
-        r = client.get("/pedidos")
+        r = client.get("/pedidos", headers={"Authorization": f"Bearer {device['token']}"})
         assert r.status_code == 200
         data = r.json()
         assert len(data) == 20
-        # Contrato intacto: artículos con platillo anidado y nombre del mesero
+        # Contrato KDS excluye los datos personales y financieros.
         assert data[0]["articulos_pedido"][0]["platillo"]["nombre"].startswith("P")
-        assert data[0]["usuario_nombre"] == "Leo"
-        assert query_counter["n"] <= 4, f"N+1 detectado: {query_counter['n']} queries"
+        assert "usuario_nombre" not in data[0]
+        assert "total" not in data[0]
+        assert query_counter["n"] <= 6, f"N+1 detectado: {query_counter['n']} queries"
 
     def test_autenticado_sin_n_mas_uno(self, auth_client, query_counter):
         """Path autenticado (sin turno activo cae al filtro por fecha del día):
@@ -28,8 +32,8 @@ class TestListPedidos:
         # 1 query extra vs KDS: el lookup del turno activo
         assert query_counter["n"] <= 5, f"N+1 detectado: {query_counter['n']} queries"
 
-    def test_estado_invalido_da_400(self, client):
-        r = client.get("/pedidos?estado=invalido")
+    def test_estado_invalido_da_400(self, auth_client):
+        r = auth_client.get("/pedidos?estado=invalido")
         assert r.status_code == 400
 
 
@@ -53,16 +57,18 @@ class TestCachePlatillos:
 
 
 class TestProyecciones:
-    def test_tickets_del_dia_paginado(self, admin_client):
+    def test_tickets_del_dia_paginado(self, admin_client, analytics_autorizada):
         r = admin_client.get("/reportes/dia/tickets?limit=5&offset=0")
         assert r.status_code == 200
         assert len(r.json()) <= 5
 
-    def test_tickets_limit_excesivo_da_422(self, admin_client):
+    def test_tickets_limit_excesivo_da_422(self, admin_client, analytics_autorizada):
         r = admin_client.get("/reportes/dia/tickets?limit=9999")
         assert r.status_code == 422
 
-    def test_propinas_detalle_una_query(self, admin_client, query_counter, db_session, seed):
+    def test_propinas_detalle_una_query(
+        self, admin_client, query_counter, db_session, seed, analytics_autorizada
+    ):
         from app.models import Pedido
 
         db_session.query(Pedido).update({"estado": "pagado"})

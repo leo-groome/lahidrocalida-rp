@@ -4,7 +4,8 @@ import { parseSafeDate } from '@/utils/dateUtils'
 import { useAuthStore } from '../stores/auth'
 import { usePedidosStore } from '../stores/pedidos'
 import { websocketService } from '@/services/websocket'
-import { captureKdsDeviceTokenFromUrl } from '@/services/kdsDevice'
+import { getKdsDeviceToken, setKdsDeviceToken } from '@/services/kdsDevice'
+import { EstadoPedido, EstadoArticuloPedido, esBebida } from '@/constants/estados'
 import { useRouter } from 'vue-router'
 import {
   Clock,
@@ -19,17 +20,41 @@ import {
 const auth = useAuthStore()
 const router = useRouter()
 const pedidosStore = usePedidosStore()
+const credencial = ref('')
+const credencialError = ref('')
+const inicializado = ref(false)
+
+// Bloqueo síncrono antes del primer render si no existe ninguna credencial,
+// evitando incluso un frame de "Estación Limpia" antes de onMounted.
+if (!localStorage.getItem('token') && !getKdsDeviceToken()) {
+  pedidosStore.markAuthBlocked('Credencial KDS requerida')
+  inicializado.value = true
+}
+
+function activarPantalla() {
+  const token = credencial.value.trim()
+  if (!token.startsWith('kdsdev_')) {
+    credencialError.value = 'La credencial debe comenzar con kdsdev_.'
+    return
+  }
+  credencialError.value = ''
+  setKdsDeviceToken(token)
+  credencial.value = ''
+  window.location.reload()
+}
 
 // Ref que actualiza cada segundo — todo cálculo de tiempo lo usa directamente
 const ahora = ref(new Date())
 
 const todasLasComandas = computed(() => {
   return pedidosStore.pedidosKDS
-    .filter(p => ['pendiente', 'preparando'].includes(p.estado))
+    // Pedir la cuenta (CUENTA_SOLICITADA) no saca la comanda de cocina: lo que
+    // importa es si sus artículos ya se entregaron, no el estado del pedido.
+    .filter(p => ([EstadoPedido.PENDIENTE, EstadoPedido.PREPARANDO, EstadoPedido.CUENTA_SOLICITADA] as string[]).includes(p.estado))
     .map(p => {
       const articulosVisibles = (p.articulos_pedido || []).filter(a =>
-        ['pendiente', 'preparando', 'listo'].includes(a.estado_item) &&
-        !['Bebidas', 'Aguas', 'Refrescos'].includes(a.platillo?.categoria || '')
+        ([EstadoArticuloPedido.PENDIENTE, EstadoArticuloPedido.PREPARANDO, EstadoArticuloPedido.LISTO] as string[]).includes(a.estado_item) &&
+        !esBebida(a.platillo?.categoria)
       )
       return { ...p, articulos_pedido: articulosVisibles }
     })
@@ -154,13 +179,32 @@ function ordenarArticulosPorEstado(articulos: any[]) {
 
 onMounted(async () => {
   try {
-    captureKdsDeviceTokenFromUrl()
-    await pedidosStore.loadInitialData()
+    // Los enlaces antiguos incluían la credencial en el fragmento; retirarlo
+    // sin usarlo y pedir reprovisión por el formulario.
+    if (new URLSearchParams(window.location.hash.slice(1)).has('device')) {
+      history.replaceState({}, '', `${location.pathname}${location.search}`)
+    }
+
+    // Sin JWT de usuario ni token de dispositivo KDS: bloquear de inmediato
+    // sin disparar polling ni mostrar brevemente la pantalla de comandas.
+    if (!localStorage.getItem('token') && !getKdsDeviceToken()) {
+      pedidosStore.markAuthBlocked('Credencial KDS requerida')
+      return
+    }
+
+    await pedidosStore.loadInitialData(true, 'kds')
+    inicializado.value = true
+    if (pedidosStore.authBlocked) {
+      return
+    }
+
     await pedidosStore.initWebSocket('kds')
 
     // Polling de respaldo permanente: si el WS está caído refresca cada 5s;
-    // si está vivo, red de seguridad solo cuando no ha llegado tráfico en 45s
+    // si está vivo, red de seguridad solo cuando no ha llegado tráfico en 45s.
+    // Nunca hacer polling si la pantalla perdió autorización (evita parpadeo).
     timer = window.setInterval(() => {
+      if (pedidosStore.authBlocked) return
       const staleMs = Date.now() - (pedidosStore.lastUpdate?.getTime() ?? 0)
       if (!pedidosStore.wsConnected || staleMs > 45_000) {
         pedidosStore.refreshPedidos()
@@ -193,6 +237,7 @@ const handleReconnectClick = async () => {
 
     <!-- Indicador de conexión en tiempo real -->
     <div
+      v-if="!pedidosStore.authBlocked"
       class="fixed top-2 right-2 z-50 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/60 backdrop-blur text-[10px] font-black uppercase tracking-widest cursor-pointer active:scale-95 hover:bg-black/80 transition-all duration-300"
       :class="websocketService.connectionStatus.value === 'connected' ? 'text-green-400' : 'text-amber-400'"
       :title="websocketService.connectionStatus.value !== 'connected' ? 'Haz clic para reconectar de inmediato' : 'Conexión activa'"
@@ -205,8 +250,43 @@ const handleReconnectClick = async () => {
       <span v-if="websocketService.connectionStatus.value !== 'connected'">Reconectando</span>
     </div>
 
+    <!-- Un fallo REST o falta de credencial nunca debe dejar ver el KDS. -->
+    <div v-if="pedidosStore.authBlocked || pedidosStore.error" role="alert" class="min-h-screen flex items-center justify-center p-8 text-center">
+      <div>
+        <h1 class="text-3xl font-black text-red-300">No se pueden cargar las comandas</h1>
+        <p class="mt-4 text-xl">Verifica la conexión y que esta pantalla tenga una credencial KDS vigente.</p>
+        <p class="mt-2 text-zinc-300">Solicita a Administración la activación o renovación del dispositivo.</p>
+        <form class="mt-6 flex flex-col gap-3" @submit.prevent="activarPantalla">
+          <label for="kds-credencial" class="text-sm">Credencial de esta pantalla</label>
+          <input id="kds-credencial" v-model="credencial" type="password" autocomplete="off" class="rounded-lg bg-white p-3 text-black" />
+          <p v-if="credencialError" class="text-sm text-amber-300 font-semibold">{{ credencialError }}</p>
+          <button type="submit" class="rounded-lg bg-blue-600 p-3 font-bold">Activar pantalla</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Loading -->
+    <div v-else-if="pedidosStore.loading || !inicializado" class="fixed inset-0 z-50 flex items-center justify-center bg-[#070b14]/90 backdrop-blur-md">
+      <div class="text-center">
+        <div class="relative w-20 h-20 mx-auto mb-4">
+          <div class="absolute inset-0 border-4 border-white/10 rounded-full"></div>
+          <div class="absolute inset-0 border-4 border-t-amber-400 rounded-full animate-spin"></div>
+        </div>
+        <p class="text-xl font-black text-white uppercase tracking-widest animate-pulse">Sincronizando...</p>
+      </div>
+    </div>
+
+    <!-- Estado vacío -->
+    <div v-else-if="todasLasComandas.length === 0" class="fixed inset-0 flex flex-col items-center justify-center">
+      <CheckCircle class="w-40 h-40 text-green-600/50" />
+      <h2 class="text-7xl font-black text-white uppercase tracking-tighter mt-8">
+        Estación <span class="text-green-500">Limpia</span>
+      </h2>
+      <p class="text-zinc-500 font-bold uppercase tracking-widest mt-4">Todo al día</p>
+    </div>
+
     <!-- Grid de Comandas -->
-    <div class="h-screen overflow-y-auto custom-scrollbar pb-2">
+    <div v-else class="h-screen overflow-y-auto custom-scrollbar pb-2">
       <transition-group
         tag="div"
         name="list"
@@ -244,7 +324,7 @@ const handleReconnectClick = async () => {
                   densityMode === 'comfy' ? 'text-8xl md:text-9xl' :
                   densityMode === 'normal' ? 'text-6xl md:text-7xl' : 'text-5xl md:text-6xl'
                 ]">
-              {{ p.mesa || p.nombre_cliente || '?' }}
+              {{ p.mesa || `#${p.numero_display}` }}
             </h2>
             <div class="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-black text-sm"
                  :class="[getTiempoBadgeClass(p.fecha_creacion)]">
@@ -302,26 +382,6 @@ const handleReconnectClick = async () => {
 
         </div>
       </transition-group>
-    </div>
-
-    <!-- Loading -->
-    <div v-if="pedidosStore.loading" class="fixed inset-0 z-50 flex items-center justify-center bg-[#070b14]/90 backdrop-blur-md">
-      <div class="text-center">
-        <div class="relative w-20 h-20 mx-auto mb-4">
-          <div class="absolute inset-0 border-4 border-white/10 rounded-full"></div>
-          <div class="absolute inset-0 border-4 border-t-amber-400 rounded-full animate-spin"></div>
-        </div>
-        <p class="text-xl font-black text-white uppercase tracking-widest animate-pulse">Sincronizando...</p>
-      </div>
-    </div>
-
-    <!-- Estado vacío -->
-    <div v-else-if="todasLasComandas.length === 0" class="fixed inset-0 flex flex-col items-center justify-center">
-      <CheckCircle class="w-40 h-40 text-green-600/50" />
-      <h2 class="text-7xl font-black text-white uppercase tracking-tighter mt-8">
-        Estación <span class="text-green-500">Limpia</span>
-      </h2>
-      <p class="text-zinc-500 font-bold uppercase tracking-widest mt-4">Todo al día</p>
     </div>
   </div>
 </template>

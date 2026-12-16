@@ -135,8 +135,7 @@ const esBebida = (articulo: any) => {
 }
 
 const marcarBebidaEntregada = async (articuloId: number) => {
-  const rol = auth.user?.rol
-  if (rol !== 'mesero' && rol !== 'administrador') return
+  if (!auth.tieneAcceso('mesero')) return
 
   const ok = await pedidosStore.updateArticuloEstado(articuloId, 'entregado')
   if (ok) {
@@ -181,9 +180,9 @@ const checkIfMobile = () => {
   isMobile.value = window.innerWidth < 1024 // lg breakpoint
 }
 
-// Validar que el usuario tenga permisos
+// Validar que el usuario tenga permisos (rol base o acceso adicional VAL-289)
 onMounted(async () => {
-  if (!auth.isAuthenticated || !['mesero', 'administrador'].includes(auth.user?.rol || '')) {
+  if (!auth.isAuthenticated || !auth.tieneAcceso('mesero')) {
     router.replace({ name: 'login' })
     return
   }
@@ -196,7 +195,7 @@ onMounted(async () => {
   
   try {
     // Cargar datos iniciales del store PRIMERO - esto incluye pedidos para mesas
-    await pedidosStore.loadInitialData()
+    await pedidosStore.loadInitialData(true, 'mesero')
     
     // Marcar pedidos como listos ANTES de cargar platillos para que el watcher
     // pueda abrir el modal si alguien lo intentó mientras cargaban

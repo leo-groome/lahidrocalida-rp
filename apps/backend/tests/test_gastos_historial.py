@@ -55,6 +55,29 @@ def _catalogo(db):
     return cat, leche, crema, res
 
 
+def test_historial_precios_respeta_sucursal_antes_del_limite(como_rol, seed, db_session):
+    _, leche, _, _ = _catalogo(db_session)
+    otra = Sucursal(nombre="Norte")
+    db_session.add(otra)
+    db_session.flush()
+    local = Proveedor(nombre="Local", sucursal_id=seed["sucursal"].id)
+    externa = Proveedor(nombre="Externa", sucursal_id=otra.id)
+    db_session.add_all([local, externa])
+    db_session.commit()
+    _gasto(db_session, seed, _mx(DIA, 9), 20, proveedor=local, lineas=[(leche, 1, 20)])
+    _gasto(
+        db_session, {"sucursal": otra}, _mx(DIA, 10), 30, proveedor=externa, lineas=[(leche, 1, 30)]
+    )
+    url = f"/gastos/analiticas/historial-precios/{leche.id}?limit=1"
+    for rol in ("compras", "cajero"):
+        response = como_rol(rol).get(url)
+        assert response.status_code == 200
+        assert [item["proveedor_nombre"] for item in response.json()["historial"]] == ["Local"]
+    response = como_rol("administrador").get(url)
+    assert [item["proveedor_nombre"] for item in response.json()["historial"]] == ["Externa"]
+    assert como_rol("cocina").get(url).status_code == 403
+
+
 def test_sugerencias_priorizan_cobertura_frecuencia_y_aislan_sucursal(como_rol, seed, db_session):
     _, leche, crema, _ = _catalogo(db_session)
     sucursal = seed["sucursal"]

@@ -91,7 +91,7 @@ def test_uber_no_se_puede_dividir(como_rol, seed, db_session):
     assert r.status_code == 400
 
 
-def test_corte_turno_separa_uber_del_efectivo(como_rol, seed, db_session):
+def test_corte_turno_separa_uber_del_efectivo(como_rol, seed, db_session, analytics_autorizada):
     turno = _turno_abierto(db_session, seed)
     # $300 cobrados en efectivo + 2 Uber ($250 y $150) entregados al repartidor.
     _pedido(
@@ -105,12 +105,21 @@ def test_corte_turno_separa_uber_del_efectivo(como_rol, seed, db_session):
 
     client = como_rol("administrador")
 
-    r = client.get(f"/turnos/{turno.id}/resumen")
+    r = client.get(f"/turnos/{turno.id}/resumen/detallado")
     assert r.status_code == 200, r.text
     resumen = r.json()
     assert resumen["uber_eats"] == {"pedidos": 2, "total": 400.0}
     # Efectivo esperado = fondo 500 + ventas efectivo 300; el Uber no entra.
     assert resumen["ventas_hasta_ahora"]["total_esperado"] == 800.0
+
+    cajero = como_rol("cajero", id=seed["usuario"].id)
+    resumen_operativo = cajero.get(f"/turnos/{turno.id}/resumen")
+    assert resumen_operativo.status_code == 200
+    assert resumen_operativo.json()["ventas_hasta_ahora"]["total_esperado"] == 800.0
+    assert "uber_eats" not in resumen_operativo.json()
+    assert "comandas_cobradas" not in resumen_operativo.json()
+
+    client = como_rol("administrador")
 
     # Cierre con el conteo exacto esperado => diferencia 0 aunque haya Uber.
     conteo_final = {
@@ -124,11 +133,12 @@ def test_corte_turno_separa_uber_del_efectivo(como_rol, seed, db_session):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["diferencia"] == 0.0
-    assert body["pedidos_uber"] == 2
-    assert body["ventas_uber"] == 400.0
+    assert "pedidos_uber" not in body and "ventas_uber" not in body
+    db_session.refresh(turno)
+    assert turno.pedidos_uber == 2 and float(turno.ventas_uber) == 400.0
 
 
-def test_analytics_dia_no_suma_uber_en_ingresos(como_rol, seed, db_session):
+def test_analytics_dia_no_suma_uber_en_ingresos(como_rol, seed, db_session, analytics_autorizada):
     turno = _turno_abierto(db_session, seed)
     _pedido(
         db_session, seed, turno, tipo="aqui", estado="pagado", total=300,
@@ -169,7 +179,9 @@ def test_no_se_agregan_ni_editan_articulos_tras_entrega_al_repartidor(como_rol, 
     assert float(pedido.total) == 250.0
 
 
-def test_tickets_del_dia_incluye_uber_entregado_con_su_estado(como_rol, seed, db_session):
+def test_tickets_del_dia_incluye_uber_entregado_con_su_estado(
+    como_rol, seed, db_session, analytics_autorizada
+):
     turno = _turno_abierto(db_session, seed)
     _pedido(
         db_session, seed, turno, tipo="aqui", estado="pagado", total=300,
@@ -190,7 +202,9 @@ def test_tickets_del_dia_incluye_uber_entregado_con_su_estado(como_rol, seed, db
     assert por_numero["U1"]["fecha_evento"] == por_numero["U1"]["fecha_pago"]
 
 
-def test_entrega_uber_pertenece_al_turno_abierto_actual(como_rol, seed, db_session):
+def test_entrega_uber_pertenece_al_turno_abierto_actual(
+    como_rol, seed, db_session, analytics_autorizada
+):
     t1 = _turno_abierto(db_session, seed)
     pedido = _pedido(db_session, seed, t1, tipo="uber_eats", estado="listo", total=250)
     client = como_rol("administrador")
@@ -202,8 +216,11 @@ def test_entrega_uber_pertenece_al_turno_abierto_actual(como_rol, seed, db_sessi
     )
     db_session.refresh(pedido)
     assert pedido.turno_id == t2.id
-    assert client.get(f"/turnos/{t1.id}/resumen").json()["uber_eats"] == {"pedidos": 0, "total": 0}
-    assert client.get(f"/turnos/{t2.id}/resumen").json()["uber_eats"] == {
+    assert client.get(f"/turnos/{t1.id}/resumen/detallado").json()["uber_eats"] == {
+        "pedidos": 0,
+        "total": 0,
+    }
+    assert client.get(f"/turnos/{t2.id}/resumen/detallado").json()["uber_eats"] == {
         "pedidos": 1,
         "total": 250,
     }

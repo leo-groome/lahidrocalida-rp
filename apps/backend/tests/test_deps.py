@@ -44,8 +44,13 @@ def deps_app(db_engine):
     application.dependency_overrides.clear()
 
 
-def _usuario(db_session, rol: str, sucursal_id: int, activo: bool = True) -> Usuario:
-    u = Usuario(nombre=f"U-{rol}", pin="x", rol=rol, sucursal_id=sucursal_id, activo=activo)
+def _usuario(db_session, rol: str, sucursal_id: int, activo: bool = True, **campos) -> Usuario:
+    flag = {"cajero": "puede_caja", "cocina": "puede_cocina", "mesero": "puede_meseros"}.get(rol)
+    if flag:
+        campos.setdefault(flag, True)
+    u = Usuario(
+        nombre=f"U-{rol}", pin="x", rol=rol, sucursal_id=sucursal_id, activo=activo, **campos
+    )
     db_session.add(u)
     db_session.commit()
     db_session.refresh(u)
@@ -91,6 +96,37 @@ class TestRequireRoles:
     def test_sin_roles_es_error_de_programacion(self):
         with pytest.raises(ValueError):
             require_roles()
+
+
+class TestAccesosEfectivosPortalPersonal:
+    """VAL-289: flags independientes por módulo."""
+
+    def test_flag_otorga_acceso_a_modulo_fuera_del_rol_base(self, deps_app, db_session, seed):
+        """Mesero con puede_caja=True pasa un require_roles("cajero", ...)."""
+        user = _usuario(db_session, "mesero", seed["sucursal"].id, puede_caja=True)
+        deps_app.dependency_overrides[get_current_active_user] = lambda: user
+
+        r = TestClient(deps_app).get("/solo-admin")  # require_roles("administrador", "cajero")
+
+        assert r.status_code == 200
+        assert r.json() == {"rol": "mesero"}
+
+    def test_sin_flag_sigue_sin_acceso(self, deps_app, db_session, seed):
+        user = _usuario(db_session, "mesero", seed["sucursal"].id, puede_caja=False)
+        deps_app.dependency_overrides[get_current_active_user] = lambda: user
+
+        r = TestClient(deps_app).get("/solo-admin")
+
+        assert r.status_code == 403
+
+    def test_modulo_del_rol_se_puede_revocar(self, deps_app, db_session, seed):
+        """El permiso del rol original también puede revocarse."""
+        user = _usuario(db_session, "cajero", seed["sucursal"].id, puede_caja=False)
+        deps_app.dependency_overrides[get_current_active_user] = lambda: user
+
+        r = TestClient(deps_app).get("/solo-admin")
+
+        assert r.status_code == 403
 
 
 class TestGetTurnoActivo:

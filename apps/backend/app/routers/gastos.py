@@ -11,7 +11,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.auth import get_current_active_user
 from app.core.cache import catalogos_cache
 from app.db.session import get_db
 from app.deps import require_roles
@@ -208,7 +207,7 @@ def sugerir_proveedores(
 @router.get("/proveedores", response_model=List[ProveedorResponse])
 def list_proveedores(
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     cache_key = f"proveedores:{current_user.sucursal_id}"
     cached = catalogos_cache.get(cache_key)
@@ -270,7 +269,7 @@ def update_proveedor(
 @router.get("/categorias-articulo", response_model=List[CategoriaArticuloResponse])
 def list_categorias_articulo(
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     cached = catalogos_cache.get("categorias_articulo")
     if cached is not None:
@@ -327,7 +326,7 @@ def update_categoria_articulo(
 def list_articulos(
     categoria_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     query = db.query(Articulo).options(joinedload(Articulo.categoria))
     if categoria_id is not None:
@@ -442,7 +441,7 @@ def _build_gasto_detalles(
 @router.get("/conceptos", response_model=List[ConceptoGastoResponse])
 def list_conceptos(
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     return (
         db.query(ConceptoGasto)
@@ -455,7 +454,7 @@ def list_conceptos(
 @router.get("/conceptos/pendientes", response_model=List[ConceptoPendiente])
 def list_conceptos_pendientes(
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     """Conceptos activos con su estado de pago; pendientes/vencidos primero."""
     conceptos = (
@@ -567,6 +566,8 @@ def create_gasto(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
+    if data.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+        raise HTTPException(status_code=403, detail="No tienes acceso a nómina")
     fingerprint = hashlib.sha256(
         json.dumps(
             data.model_dump(mode="json", exclude={"client_request_id"}),
@@ -689,12 +690,14 @@ def list_gastos(
     page: int = 1,
     page_size: int = 50,
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     fecha_inicio_date = _parse_date(fecha_inicio, "fecha_inicio")
     fecha_fin_date = _parse_date(fecha_fin, "fecha_fin")
 
     query = db.query(Gasto)
+    if current_user.rol not in ("administrador", "compras"):
+        query = query.filter(Gasto.tipo_gasto != "nomina")
 
     if current_user.rol != "administrador":
         query = query.filter(Gasto.sucursal_id == current_user.sucursal_id)
@@ -766,12 +769,14 @@ def get_gastos_analiticas(
     fecha_fin: Optional[str] = None,
     sucursal_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     fecha_inicio_date = _parse_date(fecha_inicio, "fecha_inicio")
     fecha_fin_date = _parse_date(fecha_fin, "fecha_fin")
 
     base_query = db.query(Gasto)
+    if current_user.rol not in ("administrador", "compras"):
+        base_query = base_query.filter(Gasto.tipo_gasto != "nomina")
 
     if current_user.rol != "administrador":
         base_query = base_query.filter(Gasto.sucursal_id == current_user.sucursal_id)
@@ -944,13 +949,13 @@ def get_historial_precios(
     articulo_id: int,
     limit: int = 20,
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     articulo = db.query(Articulo).filter(Articulo.id == articulo_id).first()
     if not articulo:
         raise HTTPException(status_code=404, detail="Artículo no encontrado")
 
-    rows = (
+    query = (
         db.query(
             Gasto.fecha_gasto,
             GastoDetalle.precio_unitario,
@@ -961,10 +966,10 @@ def get_historial_precios(
         .join(Gasto)
         .join(Proveedor)
         .filter(GastoDetalle.articulo_id == articulo_id)
-        .order_by(Gasto.fecha_gasto.desc())
-        .limit(limit)
-        .all()
     )
+    if current_user.rol != "administrador":
+        query = query.filter(Gasto.sucursal_id == current_user.sucursal_id)
+    rows = query.order_by(Gasto.fecha_gasto.desc()).limit(limit).all()
 
     items = [
         HistorialPrecioItem(
@@ -985,7 +990,7 @@ def get_historial_precios(
 def get_gasto(
     gasto_id: int,
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(get_current_active_user),
+    current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     gasto = (
         db.query(Gasto)
@@ -1003,6 +1008,8 @@ def get_gasto(
     )
     if not gasto:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
+    if gasto.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+        raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
     if current_user.rol != "administrador" and gasto.sucursal_id != current_user.sucursal_id:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
@@ -1017,9 +1024,13 @@ def update_gasto(
     current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     _validate_gasto_inputs(data)
+    if data.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+        raise HTTPException(status_code=403, detail="No tienes acceso a nómina")
 
     gasto = db.query(Gasto).filter(Gasto.id == gasto_id).first()
     if not gasto:
+        raise HTTPException(status_code=404, detail="Gasto no encontrado")
+    if gasto.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
     if current_user.rol != "administrador" and gasto.sucursal_id != current_user.sucursal_id:
@@ -1086,6 +1097,8 @@ async def delete_gasto(
         db.query(Gasto).filter(Gasto.id == gasto_id).with_for_update().populate_existing().first()
     )
     if not gasto:
+        raise HTTPException(status_code=404, detail="Gasto no encontrado")
+    if gasto.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
     if current_user.rol != "administrador" and gasto.sucursal_id != current_user.sucursal_id:

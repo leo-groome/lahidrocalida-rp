@@ -101,7 +101,14 @@ def seed(db_session):
     db_session.add(sucursal)
     db_session.flush()
 
-    usuario = Usuario(nombre="Leo", pin="x", rol="mesero", sucursal_id=sucursal.id, activo=True)
+    usuario = Usuario(
+        nombre="Leo",
+        pin="x",
+        rol="mesero",
+        sucursal_id=sucursal.id,
+        activo=True,
+        puede_meseros=True,
+    )
     db_session.add(usuario)
     db_session.flush()
 
@@ -197,6 +204,11 @@ def como_rol(client, seed):
     """
 
     def _como(rol: str, **campos) -> TestClient:
+        flag = {"cajero": "puede_caja", "cocina": "puede_cocina", "mesero": "puede_meseros"}.get(
+            rol
+        )
+        if flag:
+            campos.setdefault(flag, True)
         usuario = Usuario(
             id=campos.pop("id", 999),
             nombre=campos.pop("nombre", rol.capitalize()),
@@ -241,3 +253,13 @@ def admin_pin(db_session, seed):
     db_session.commit()
     db_session.refresh(admin)
     return {"usuario": admin, "pin": pin_plano}
+
+
+@pytest.fixture()
+def analytics_autorizada(client):
+    """Aísla pruebas de cálculo; el gate tiene sus propias pruebas de integración."""
+    from app.analytics_access import verificar_acceso
+
+    app.dependency_overrides[verificar_acceso] = lambda: None
+    yield
+    app.dependency_overrides.pop(verificar_acceso, None)

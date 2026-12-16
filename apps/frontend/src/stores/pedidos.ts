@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { api } from '@/api/client'
 import { websocketService } from '@/services/websocket'
 import { enviarOEncolar } from '@/services/offlineQueue'
+import { tieneAccesoModulo } from '@/utils/permisos'
 import type { PedidoResponse } from '@/types'
 import { EstadoPedido, EstadoArticuloPedido, ESTADOS_PEDIDO_FINALES, TIPO_ORDEN_UBER } from '@/constants/estados'
 
@@ -13,6 +14,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
   const pedidos = ref<PedidoResponse[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const authBlocked = ref(false)
   const lastUpdate = ref<Date | null>(null)
   // Espejo reactivo del estado real de la conexión (antes era un ref que se
   // congelaba en true tras la primera conexión y nunca volvía a false)
@@ -48,9 +50,14 @@ export const usePedidosStore = defineStore('pedidos', () => {
   })
 
   const pedidosKDS = computed(() => {
-    // Para KDS: mostrar solo pedidos activos (no entregados ni pagados)
+    // Para KDS: mostrar pedidos activos (no entregados ni pagados).
+    // CUENTA_SOLICITADA no se excluye aquí: pedir la cuenta no significa que
+    // la comanda ya se entregó, y excluirla a este nivel dejaba el pedido
+    // huérfano en cocina aunque sus artículos siguieran pendientes (VAL-292).
+    // El filtrado por artículo (pendiente/preparando/listo vs. entregado) es
+    // responsabilidad de cada vista (KDSView, KDSManager).
     return pedidos.value.filter(p =>
-      !([EstadoPedido.ENTREGADO, EstadoPedido.CUENTA_SOLICITADA, EstadoPedido.PAGADO, EstadoPedido.CANCELADO, EstadoPedido.DIVIDIDO, EstadoPedido.ENTREGADO_REPARTIDOR] as string[]).includes(p.estado)
+      !([EstadoPedido.ENTREGADO, EstadoPedido.PAGADO, EstadoPedido.CANCELADO, EstadoPedido.DIVIDIDO, EstadoPedido.ENTREGADO_REPARTIDOR] as string[]).includes(p.estado)
     ).slice(0, 60) // Limitar a 60 para performance
   })
 
@@ -120,29 +127,83 @@ export const usePedidosStore = defineStore('pedidos', () => {
 
   // Acciones
   let lastFullSync = 0
+  let authGeneration = 0
+  let blockedCredential: string | null = null
+  let blockedChannel: WsClientType | null = null
+  const revokedChannels = new Set<WsClientType>()
 
-  async function loadInitialData(showLoading = true): Promise<void> {
+  function currentCredential(): string | null {
+    if (typeof localStorage === 'undefined') return null
+    return localStorage.getItem('token') || localStorage.getItem('kds_device_token')
+  }
+
+  function markAuthBlocked(message = 'Credenciales inválidas o revocadas', channel: WsClientType | null = null): void {
+    authGeneration++
+    blockedCredential = currentCredential()
+    blockedChannel = channel
+    if (channel) revokedChannels.add(channel)
+    authBlocked.value = true
+    error.value = message
+    pedidos.value = []
+    loading.value = false
+    disconnectWebSocket()
+  }
+
+  async function loadInitialData(showLoading = true, channel: WsClientType | null = wsClientType.value): Promise<void> {
+    if (channel) wsClientType.value = channel
+    if (!authBlocked.value && channel && revokedChannels.has(channel)) {
+      markAuthBlocked('Acceso revocado', channel)
+      return
+    }
+    const credential = currentCredential()
+    const newCredential = authBlocked.value && !!credential && credential !== blockedCredential
+    const otherChannel = authBlocked.value && blockedChannel && channel && channel !== blockedChannel && !!localStorage.getItem('token')
+    if (authBlocked.value && !newCredential && !otherChannel) return
+    const generation = authGeneration
     if (showLoading) loading.value = true
-    error.value = null
 
     try {
+      if (otherChannel || (channel && revokedChannels.has(channel))) {
+        const { data: user } = await api.get('/auth/me')
+        if (generation !== authGeneration || credential !== currentCredential()) return
+        const modulo = channel === 'kds' ? 'cocina' : channel
+        if (!modulo || !tieneAccesoModulo(user, modulo)) {
+          markAuthBlocked('Acceso revocado', channel)
+          return
+        }
+        revokedChannels.delete(channel!)
+      }
       console.log('🔄 Cargando datos de pedidos...')
       lastFullSync = Date.now()
       const { data } = await api.get<PedidoResponse[]>('/pedidos')
+      if (generation !== authGeneration || credential !== currentCredential()) return
       pedidos.value = data
+      error.value = null
+      authBlocked.value = false
+      if (newCredential) revokedChannels.clear()
+      blockedCredential = null
+      blockedChannel = null
       lastUpdate.value = new Date()
       console.log(`✅ ${data.length} pedidos cargados`)
     } catch (e: any) {
-      error.value = e?.response?.data?.detail || 'Error cargando pedidos'
+      if (generation !== authGeneration || credential !== currentCredential()) return
+      const status = e?.response?.status
+      const detail = e?.response?.data?.detail || 'Error cargando pedidos'
+      if (status === 401 || status === 403) {
+        markAuthBlocked(detail)
+      } else {
+        error.value = detail
+      }
       console.error('❌ Error cargando datos:', e)
     } finally {
-      if (showLoading) loading.value = false
+      if (showLoading && generation === authGeneration) loading.value = false
     }
   }
 
 
   async function initWebSocket(clientType: WsClientType): Promise<boolean> {
     wsClientType.value = clientType // Guardar el tipo de cliente
+    if (authBlocked.value) return false
     console.log(`🔌 Store configurado para cliente tipo: ${wsClientType.value}`)
 
     try {
@@ -193,6 +254,12 @@ export const usePedidosStore = defineStore('pedidos', () => {
     websocketService.on('pedido_created', (data: any) => {
       console.log('🆕 Nuevo pedido recibido via WebSocket:', data.pedido)
       lastUpdate.value = new Date()
+      // Mesero recibe un evento sin importes; la vista de mesas necesita el
+      // pedido operativo completo y debe obtenerlo por REST autorizado.
+      if (wsClientType.value === 'mesero') {
+        void loadInitialData(false)
+        return
+      }
       handlePedidoCreated(data.pedido)
     })
 
@@ -200,6 +267,22 @@ export const usePedidosStore = defineStore('pedidos', () => {
     websocketService.on('pedido_estado_changed', (data: any) => {
       console.log('🔄 Estado de pedido cambiado via WebSocket:', data)
       lastUpdate.value = new Date()
+      if (wsClientType.value === 'mesero') {
+        const index = pedidos.value.findIndex(p => p.id === data.pedido_id)
+        if ((ESTADOS_PEDIDO_FINALES as string[]).includes(data.nuevo_estado)) {
+          if (index !== -1) {
+            pedidos.value[index] = { ...pedidos.value[index], estado: data.nuevo_estado }
+          }
+          return
+        }
+        if (index !== -1) {
+          pedidos.value[index] = { ...pedidos.value[index], estado: data.nuevo_estado }
+        }
+        // El evento operativo de WS omite importes y precio_cobrado; sincronizar
+        // por REST autorizado para mantener totales y precios exactos en Mesero.
+        void loadInitialData(false)
+        return
+      }
       handlePedidoEstadoChanged(data.pedido_id, data.nuevo_estado, data.pedido)
     })
 
@@ -207,6 +290,29 @@ export const usePedidosStore = defineStore('pedidos', () => {
     websocketService.on('articulo_estado_changed', (data: any) => {
       console.log('🍽️ Estado de artículo cambiado via WebSocket:', data)
       lastUpdate.value = new Date()
+      if (wsClientType.value === 'mesero') {
+        const index = pedidos.value.findIndex(p => p.id === data.pedido_id)
+        if (index === -1) {
+          void loadInitialData(false)
+          return
+        }
+        const pedido = pedidos.value[index]
+        const articulos = pedido.articulos_pedido || []
+        const artIdx = articulos.findIndex(a => a.id === data.articulo_id)
+        if (artIdx === -1) {
+          void loadInitialData(false)
+          return
+        }
+        const nuevosArticulos = articulos.map((a, i) =>
+          i === artIdx ? { ...a, estado_item: data.nuevo_estado } : a
+        )
+        pedidos.value[index] = {
+          ...pedido,
+          estado: data.pedido?.estado ?? pedido.estado,
+          articulos_pedido: nuevosArticulos,
+        }
+        return
+      }
       handleArticuloEstadoChanged(data.pedido_id, data.articulo_id, data.nuevo_estado, data.pedido)
     })
 
@@ -221,6 +327,12 @@ export const usePedidosStore = defineStore('pedidos', () => {
     // la conexión vieja ya no existen del lado del server tras el reconnect.
     websocketService.on('connection_open', () => {
       pedidosSinAcuse.value = []
+    })
+
+    websocketService.on('auth_revoked', (data: any) => {
+      if (data?.clientType && data.clientType !== wsClientType.value) return
+      const channel = data?.code === 4003 && localStorage.getItem('token') ? data.clientType ?? wsClientType.value : null
+      markAuthBlocked(data?.reason || 'Credenciales inválidas o revocadas', channel)
     })
   }
 
@@ -297,8 +409,9 @@ export const usePedidosStore = defineStore('pedidos', () => {
           icon: '/favicon.ico'
         })
       }
-    } else {
-      // Si el pedido no existe, agregarlo (puede pasar si se conectó después)
+    } else if (!(ESTADOS_PEDIDO_FINALES as string[]).includes(nuevoEstado)) {
+      // Si el pedido no existe y sigue activo, agregarlo (puede pasar si se conectó después).
+      // Los eventos terminales solo traen {id, estado} y no deben insertarse como tarjetas vacías.
       console.log(`ℹ️ Pedido #${pedidoActualizado.numero_display} no encontrado, agregando...`)
       pedidos.value.push(pedidoActualizado)
       playKitchenSound('/notification_in.mp3'); // Sonido de entrada para un pedido nuevo en la sesión
@@ -486,9 +599,10 @@ export const usePedidosStore = defineStore('pedidos', () => {
 
   // Reset del store
   function $reset(): void {
+    authGeneration++
     pedidos.value = []
     loading.value = false
-    error.value = null
+    if (!authBlocked.value) error.value = null
     lastUpdate.value = null
     wsClientType.value = null
     disconnectWebSocket()
@@ -499,6 +613,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
     pedidos,
     loading,
     error,
+    authBlocked,
     lastUpdate,
     wsConnected,
     pedidosSinAcuse,
@@ -513,6 +628,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
     
     // Acciones
     loadInitialData,
+    markAuthBlocked,
     initWebSocket,
     disconnectWebSocket,
     createPedido,

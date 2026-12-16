@@ -63,6 +63,9 @@
           <p v-if="u.pago" class="text-slate-600 tabular-nums">${{ pesos(u.pago.tarifa_hora) }}/h · extra ${{ pesos(u.pago.tarifa_hora_extra) }}/h</p>
           <p v-else class="text-amber-600">Sin tarifa de pago</p>
           <p class="text-slate-400">{{ u.horario?.length ? `${u.horario.length} días · ${horasSemana(u)} h por semana` : 'Sin horario' }}</p>
+          <div v-if="accesosAdicionales(u).length" class="flex flex-wrap gap-1 pt-1">
+            <span v-for="a in accesosAdicionales(u)" :key="a" class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 text-[10px] uppercase tracking-widest">+ {{ a }}</span>
+          </div>
         </div>
       </article>
     </div>
@@ -96,6 +99,15 @@ const filtrosEstado = [
   { id: 'suspendidos' as const, label: 'Suspendidos' },
   { id: 'todos' as const, label: 'Todos' },
 ]
+
+// VAL-289: módulos habilitados independientemente del rol.
+function accesosAdicionales(u: any): string[] {
+  const extra: string[] = []
+  if (u.puede_cocina) extra.push('Cocina')
+  if (u.puede_meseros) extra.push('Meseros')
+  if (u.puede_caja) extra.push('Caja')
+  return extra
+}
 
 const pesos = (v: number | string) => Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2 })
 const horasDelDia = (e: string, s: string) => {

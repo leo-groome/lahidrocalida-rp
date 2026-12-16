@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { api } from '../api/client'
 import { getSessionExpiration, isTokenExpired } from '../utils/jwt'
+import { modulosHabilitados, tieneAccesoModulo, type Modulo } from '../utils/permisos'
 
 const storedToken = localStorage.getItem('token')
 const initialToken = storedToken && !isTokenExpired(storedToken) ? storedToken : null
@@ -27,6 +28,9 @@ export interface Usuario {
   rol: Rol
   activo: boolean
   sucursal_id: number
+  puede_cocina: boolean
+  puede_meseros: boolean
+  puede_caja: boolean
 }
 
 interface State {
@@ -46,8 +50,14 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     isAuthenticated: (state) => !!state.token,
     role: (state): Rol | null => state.user?.rol ?? null,
+    // VAL-289: módulos del portal del personal habilitados para esta cuenta
+    // (permisos independientes por módulo). Ver utils/permisos.ts.
+    modulosHabilitados: (state) => modulosHabilitados(state.user),
   },
   actions: {
+    tieneAcceso(modulo: Modulo): boolean {
+      return tieneAccesoModulo(this.user, modulo)
+    },
     async login(user_id: string, pin: string) {
       this.loading = true
       this.error = null
@@ -116,11 +126,17 @@ export const useAuthStore = defineStore('auth', {
         this.expireSession()
         return
       }
+      const tokenConsultado = this.token
       try {
         const { data } = await api.get('/auth/me')
+        if (this.token !== tokenConsultado) return
         this.user = data as Usuario
-      } catch (e) {
-        this.logout()
+      } catch (e: any) {
+        if (this.token !== tokenConsultado) return
+        const status = e?.response?.status
+        if (status === 401 || status === 403 || (status === 400 && e?.response?.data?.detail === 'Usuario inactivo')) {
+          this.expireSession()
+        }
       }
     },
     logout() {

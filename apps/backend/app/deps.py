@@ -23,12 +23,37 @@ from app.models import Turno, Usuario
 TURNO_ESTADO_ABIERTO = "abierto"
 
 
+# Flag booleano del modelo Usuario -> módulo que habilita (VAL-289). Los
+# nombres de módulo coinciden con los valores de `rol` usados por los
+# `require_roles(...)` existentes.
+_FLAGS_MODULO = {
+    "puede_cocina": "cocina",
+    "puede_meseros": "mesero",
+    "puede_caja": "cajero",
+}
+
+
+def accesos_efectivos(usuario: Usuario) -> frozenset[str]:
+    """Accesos del portal configurados, más roles no relacionados con módulos."""
+    accesos = {usuario.rol} if usuario.rol not in _FLAGS_MODULO.values() else set()
+    for flag, modulo in _FLAGS_MODULO.items():
+        if getattr(usuario, flag, False):
+            accesos.add(modulo)
+    return frozenset(accesos)
+
+
 def require_roles(*roles: str):
-    """Dependency factory: exige que el rol del usuario esté en `roles`.
+    """Dependency factory: exige que el usuario tenga acceso a alguno de `roles`.
 
     Cuelga de `get_current_active_user` (no de `get_current_user`) porque solo
     aquella verifica `usuario.activo`. Un usuario inactivo por lo tanto nunca
     llega al chequeo de rol.
+
+    El chequeo no compara solo `current_user.rol`: usa `accesos_efectivos`,
+    que determina los módulos a partir de los flags `puede_cocina` /
+    `puede_meseros` / `puede_caja` (VAL-289) — así un usuario con un acceso
+    habilitado pasa cualquier `require_roles(...)` existente que
+    incluya ese módulo, sin tener que tocar cada endpoint.
 
     Uso:
         @router.get("/x", dependencies=[Depends(require_roles("administrador"))])
@@ -41,7 +66,7 @@ def require_roles(*roles: str):
     Errores:
         401 si no hay token válido (de `get_current_user`).
         400 si el usuario está inactivo (de `get_current_active_user`).
-        403 si el rol no está permitido.
+        403 si no tiene acceso a ninguno de los roles/módulos permitidos.
     """
     if not roles:
         raise ValueError("require_roles necesita al menos un rol")
@@ -49,7 +74,7 @@ def require_roles(*roles: str):
     roles_permitidos = frozenset(roles)
 
     def _check_roles(current_user: Usuario = Depends(get_current_active_user)) -> Usuario:
-        if current_user.rol not in roles_permitidos:
+        if not (accesos_efectivos(current_user) & roles_permitidos):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Requiere rol: {', '.join(sorted(roles_permitidos))}",
