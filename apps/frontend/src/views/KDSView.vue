@@ -4,7 +4,7 @@ import { parseSafeDate } from '@/utils/dateUtils'
 import { useAuthStore } from '../stores/auth'
 import { usePedidosStore } from '../stores/pedidos'
 import { websocketService } from '@/services/websocket'
-import { setKdsDeviceToken } from '@/services/kdsDevice'
+import { getKdsDeviceToken, setKdsDeviceToken } from '@/services/kdsDevice'
 import { EstadoPedido, EstadoArticuloPedido, esBebida } from '@/constants/estados'
 import { useRouter } from 'vue-router'
 import {
@@ -22,6 +22,14 @@ const router = useRouter()
 const pedidosStore = usePedidosStore()
 const credencial = ref('')
 const credencialError = ref('')
+const inicializado = ref(false)
+
+// Bloqueo síncrono antes del primer render si no existe ninguna credencial,
+// evitando incluso un frame de "Estación Limpia" antes de onMounted.
+if (!localStorage.getItem('token') && !getKdsDeviceToken()) {
+  pedidosStore.markAuthBlocked('Credencial KDS requerida')
+  inicializado.value = true
+}
 
 function activarPantalla() {
   const token = credencial.value.trim()
@@ -176,12 +184,27 @@ onMounted(async () => {
     if (new URLSearchParams(window.location.hash.slice(1)).has('device')) {
       history.replaceState({}, '', `${location.pathname}${location.search}`)
     }
+
+    // Sin JWT de usuario ni token de dispositivo KDS: bloquear de inmediato
+    // sin disparar polling ni mostrar brevemente la pantalla de comandas.
+    if (!localStorage.getItem('token') && !getKdsDeviceToken()) {
+      pedidosStore.markAuthBlocked('Credencial KDS requerida')
+      return
+    }
+
     await pedidosStore.loadInitialData()
+    inicializado.value = true
+    if (pedidosStore.authBlocked) {
+      return
+    }
+
     await pedidosStore.initWebSocket('kds')
 
     // Polling de respaldo permanente: si el WS está caído refresca cada 5s;
-    // si está vivo, red de seguridad solo cuando no ha llegado tráfico en 45s
+    // si está vivo, red de seguridad solo cuando no ha llegado tráfico en 45s.
+    // Nunca hacer polling si la pantalla perdió autorización (evita parpadeo).
     timer = window.setInterval(() => {
+      if (pedidosStore.authBlocked) return
       const staleMs = Date.now() - (pedidosStore.lastUpdate?.getTime() ?? 0)
       if (!pedidosStore.wsConnected || staleMs > 45_000) {
         pedidosStore.refreshPedidos()
@@ -214,6 +237,7 @@ const handleReconnectClick = async () => {
 
     <!-- Indicador de conexión en tiempo real -->
     <div
+      v-if="!pedidosStore.authBlocked"
       class="fixed top-2 right-2 z-50 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/60 backdrop-blur text-[10px] font-black uppercase tracking-widest cursor-pointer active:scale-95 hover:bg-black/80 transition-all duration-300"
       :class="websocketService.connectionStatus.value === 'connected' ? 'text-green-400' : 'text-amber-400'"
       :title="websocketService.connectionStatus.value !== 'connected' ? 'Haz clic para reconectar de inmediato' : 'Conexión activa'"
@@ -226,8 +250,8 @@ const handleReconnectClick = async () => {
       <span v-if="websocketService.connectionStatus.value !== 'connected'">Reconectando</span>
     </div>
 
-    <!-- Un fallo REST no debe parecer una cocina sin pedidos. -->
-    <div v-if="pedidosStore.error" role="alert" class="min-h-screen flex items-center justify-center p-8 text-center">
+    <!-- Un fallo REST o falta de credencial nunca debe dejar ver el KDS. -->
+    <div v-if="pedidosStore.authBlocked || pedidosStore.error" role="alert" class="min-h-screen flex items-center justify-center p-8 text-center">
       <div>
         <h1 class="text-3xl font-black text-red-300">No se pueden cargar las comandas</h1>
         <p class="mt-4 text-xl">Verifica la conexión y que esta pantalla tenga una credencial KDS vigente.</p>
@@ -240,6 +264,27 @@ const handleReconnectClick = async () => {
         </form>
       </div>
     </div>
+
+    <!-- Loading -->
+    <div v-else-if="pedidosStore.loading || !inicializado" class="fixed inset-0 z-50 flex items-center justify-center bg-[#070b14]/90 backdrop-blur-md">
+      <div class="text-center">
+        <div class="relative w-20 h-20 mx-auto mb-4">
+          <div class="absolute inset-0 border-4 border-white/10 rounded-full"></div>
+          <div class="absolute inset-0 border-4 border-t-amber-400 rounded-full animate-spin"></div>
+        </div>
+        <p class="text-xl font-black text-white uppercase tracking-widest animate-pulse">Sincronizando...</p>
+      </div>
+    </div>
+
+    <!-- Estado vacío -->
+    <div v-else-if="todasLasComandas.length === 0" class="fixed inset-0 flex flex-col items-center justify-center">
+      <CheckCircle class="w-40 h-40 text-green-600/50" />
+      <h2 class="text-7xl font-black text-white uppercase tracking-tighter mt-8">
+        Estación <span class="text-green-500">Limpia</span>
+      </h2>
+      <p class="text-zinc-500 font-bold uppercase tracking-widest mt-4">Todo al día</p>
+    </div>
+
     <!-- Grid de Comandas -->
     <div v-else class="h-screen overflow-y-auto custom-scrollbar pb-2">
       <transition-group
@@ -337,26 +382,6 @@ const handleReconnectClick = async () => {
 
         </div>
       </transition-group>
-    </div>
-
-    <!-- Loading -->
-    <div v-if="pedidosStore.loading" class="fixed inset-0 z-50 flex items-center justify-center bg-[#070b14]/90 backdrop-blur-md">
-      <div class="text-center">
-        <div class="relative w-20 h-20 mx-auto mb-4">
-          <div class="absolute inset-0 border-4 border-white/10 rounded-full"></div>
-          <div class="absolute inset-0 border-4 border-t-amber-400 rounded-full animate-spin"></div>
-        </div>
-        <p class="text-xl font-black text-white uppercase tracking-widest animate-pulse">Sincronizando...</p>
-      </div>
-    </div>
-
-    <!-- Estado vacío -->
-    <div v-else-if="!pedidosStore.error && todasLasComandas.length === 0" class="fixed inset-0 flex flex-col items-center justify-center">
-      <CheckCircle class="w-40 h-40 text-green-600/50" />
-      <h2 class="text-7xl font-black text-white uppercase tracking-tighter mt-8">
-        Estación <span class="text-green-500">Limpia</span>
-      </h2>
-      <p class="text-zinc-500 font-bold uppercase tracking-widest mt-4">Todo al día</p>
     </div>
   </div>
 </template>

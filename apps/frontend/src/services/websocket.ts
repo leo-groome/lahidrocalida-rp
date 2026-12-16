@@ -369,6 +369,14 @@ export class WebSocketService {
       this.heartbeatTimer = null
     }
 
+    // Si el servidor rechazó o revocó credenciales (4001/4003), no reconectar
+    // en bucle; notificar para bloquear la pantalla de inmediato.
+    if (event.code === 4001 || event.code === 4003) {
+      this.connectionStatus.value = 'disconnected'
+      this.emit('auth_revoked', { code: event.code, reason: event.reason })
+      return
+    }
+
     // Reconectar en cualquier cierre no-intencional
     if (!this.intentionalDisconnect) {
       this.attemptReconnect()

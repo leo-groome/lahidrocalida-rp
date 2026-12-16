@@ -148,4 +148,48 @@ describe('WebSocket operativo en Mesero y eventos terminales', () => {
     })
     expect(store.pedidos.find(p => p.id === 999)).toBeUndefined()
   })
+
+  it('bloquea sin parpadeo y detiene el polling cuando REST responde 401', async () => {
+    vi.mocked(api.get).mockReset()
+    vi.mocked(api.get).mockRejectedValueOnce({
+      response: { status: 401, data: { detail: 'Credenciales inválidas o revocadas' } },
+    })
+
+    const store = usePedidosStore()
+    store.pedidos = [pedido({ id: 1, estado: 'pendiente' })]
+
+    await store.loadInitialData()
+
+    expect(store.authBlocked).toBe(true)
+    expect(store.error).toBe('Credenciales inválidas o revocadas')
+    expect(store.pedidos).toEqual([])
+    expect(websocketService.disconnect).toHaveBeenCalled()
+
+    // Polling posterior no vuelve a pegarle al backend ni limpia error
+    await store.refreshPedidos()
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(store.authBlocked).toBe(true)
+    expect(store.error).toBe('Credenciales inválidas o revocadas')
+  })
+
+  it('mantiene error visible durante el reintento en vuelo y solo lo limpia si responde 200', async () => {
+    vi.mocked(api.get).mockReset()
+    let resolveNext!: (val: any) => void
+    vi.mocked(api.get)
+      .mockRejectedValueOnce({ response: { status: 503, data: { detail: 'Temporalmente no disponible' } } })
+      .mockImplementationOnce(() => new Promise((r) => { resolveNext = r }))
+
+    const store = usePedidosStore()
+    await store.loadInitialData(false)
+    expect(store.error).toBe('Temporalmente no disponible')
+
+    const pending = store.refreshPedidos()
+    // Mientras el request está en vuelo, error sigue presente (no flashea la UI)
+    expect(store.error).toBe('Temporalmente no disponible')
+
+    resolveNext({ data: [pedido({ id: 2, estado: 'pendiente' })] })
+    await pending
+    expect(store.error).toBeNull()
+    expect(store.pedidos.map(p => p.id)).toEqual([2])
+  })
 })

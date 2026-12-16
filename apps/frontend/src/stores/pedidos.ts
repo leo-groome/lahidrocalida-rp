@@ -13,6 +13,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
   const pedidos = ref<PedidoResponse[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const authBlocked = ref(false)
   const lastUpdate = ref<Date | null>(null)
   // Espejo reactivo del estado real de la conexión (antes era un ref que se
   // congelaba en true tras la primera conexión y nunca volvía a false)
@@ -126,19 +127,34 @@ export const usePedidosStore = defineStore('pedidos', () => {
   // Acciones
   let lastFullSync = 0
 
+  function markAuthBlocked(message = 'Credenciales inválidas o revocadas'): void {
+    authBlocked.value = true
+    error.value = message
+    pedidos.value = []
+    loading.value = false
+    disconnectWebSocket()
+  }
+
   async function loadInitialData(showLoading = true): Promise<void> {
     if (showLoading) loading.value = true
-    error.value = null
 
     try {
       console.log('🔄 Cargando datos de pedidos...')
       lastFullSync = Date.now()
       const { data } = await api.get<PedidoResponse[]>('/pedidos')
       pedidos.value = data
+      error.value = null
+      authBlocked.value = false
       lastUpdate.value = new Date()
       console.log(`✅ ${data.length} pedidos cargados`)
     } catch (e: any) {
-      error.value = e?.response?.data?.detail || 'Error cargando pedidos'
+      const status = e?.response?.status
+      const detail = e?.response?.data?.detail || 'Error cargando pedidos'
+      if (status === 401 || status === 403) {
+        markAuthBlocked(detail)
+      } else {
+        error.value = detail
+      }
       console.error('❌ Error cargando datos:', e)
     } finally {
       if (showLoading) loading.value = false
@@ -271,6 +287,10 @@ export const usePedidosStore = defineStore('pedidos', () => {
     // la conexión vieja ya no existen del lado del server tras el reconnect.
     websocketService.on('connection_open', () => {
       pedidosSinAcuse.value = []
+    })
+
+    websocketService.on('auth_revoked', (data: any) => {
+      markAuthBlocked(data?.reason || 'Credenciales inválidas o revocadas')
     })
   }
 
@@ -532,6 +552,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
 
   // Refresh manual/polling: siempre recarga — la DB es la fuente de verdad
   async function refreshPedidos(): Promise<void> {
+    if (authBlocked.value) return
     await loadInitialData(false) // No mostrar loading en refrescos de polling
   }
 
@@ -540,6 +561,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
     pedidos.value = []
     loading.value = false
     error.value = null
+    authBlocked.value = false
     lastUpdate.value = null
     wsClientType.value = null
     disconnectWebSocket()
@@ -550,6 +572,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
     pedidos,
     loading,
     error,
+    authBlocked,
     lastUpdate,
     wsConnected,
     pedidosSinAcuse,
@@ -564,6 +587,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
     
     // Acciones
     loadInitialData,
+    markAuthBlocked,
     initWebSocket,
     disconnectWebSocket,
     createPedido,
