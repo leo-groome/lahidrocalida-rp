@@ -330,7 +330,8 @@ export const usePedidosStore = defineStore('pedidos', () => {
     })
 
     websocketService.on('auth_revoked', (data: any) => {
-      const channel = data?.code === 4003 && localStorage.getItem('token') ? wsClientType.value : null
+      if (data?.clientType && data.clientType !== wsClientType.value) return
+      const channel = data?.code === 4003 && localStorage.getItem('token') ? data.clientType ?? wsClientType.value : null
       markAuthBlocked(data?.reason || 'Credenciales inválidas o revocadas', channel)
     })
   }

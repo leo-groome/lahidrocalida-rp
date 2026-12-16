@@ -289,6 +289,7 @@ onMounted(async () => {
 onUnmounted(() => {
   if (timer) clearInterval(timer)
   if (timerInterval) clearInterval(timerInterval)
+  pedidosStore.disconnectWebSocket()
 })
 </script>
 

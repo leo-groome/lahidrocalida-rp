@@ -384,3 +384,5 @@ Si se revoca únicamente un canal WebSocket de una cuenta con varios módulos,
 el módulo revocado permanece bloqueado y otro módulo puede sincronizar después
 de consultar nuevamente sus permisos al servidor. Si no se pueden verificar
 los permisos durante el primer inicio de sesión, el formulario permite reintentar.
+Al cambiar de módulo o identidad, el cliente cierra el WebSocket anterior y
+descarta sus eventos tardíos antes de abrir el canal correspondiente.
