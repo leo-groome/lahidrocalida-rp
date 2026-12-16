@@ -23,6 +23,8 @@ export class WebSocketService {
   private reconnectTimer: number | null = null
   private listeners: Map<string, Array<(data: any) => void>> = new Map()
   private clientType: 'kds' | 'caja' | 'mesero' | null = null
+  private connectionToken: string | null = null
+  private cancelPending: (() => void) | null = null
   private intentionalDisconnect = false
   private visibilityHandler: (() => void) | null = null
   private onlineHandler: (() => void) | null = null
@@ -62,35 +64,29 @@ export class WebSocketService {
     const authToken = authStore.token || deviceToken
 
     if (!authToken) {
+      if (this.ws) this.disconnect()
       this.lastError.value = 'No hay token de autenticación'
       console.error('WebSocket: No hay token de autenticación')
       return false
     }
 
+    // Solo reutilizar una conexión de la misma identidad y el mismo canal.
+    if (this.ws?.readyState === WebSocket.OPEN && this.clientType === clientType && this.connectionToken === authToken) {
+      return true
+    }
+    if (this.ws) this.disconnect()
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+
     // Guardar tipo de cliente para reconexiones
     this.clientType = clientType
+    this.connectionToken = authToken
     this.intentionalDisconnect = false
 
     // Registrar event listeners del browser (una sola vez)
     this._registerBrowserListeners()
-
-    // Si ya está conectado, no reconectar
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      console.log('WebSocket: Ya está conectado')
-      return true
-    }
-
-    // Cerrar conexión existente si existe
-    if (this.ws) {
-      this.ws.onopen = null
-      this.ws.onmessage = null
-      this.ws.onclose = null
-      this.ws.onerror = null
-      if (this.ws.readyState === WebSocket.OPEN) {
-        this.ws.close(1000, 'Reconectando')
-      }
-      this.ws = null
-    }
 
     // El token NO va en la URL: el query string del handshake queda en texto
     // plano en los access logs del proxy. Se manda como primer frame (ver
@@ -101,17 +97,24 @@ export class WebSocketService {
       this.connectionStatus.value = 'connecting'
       console.log(`WebSocket: Conectando a ${clientType}...`)
 
-      this.ws = new WebSocket(wsUrl)
+      const socket = new WebSocket(wsUrl)
+      this.ws = socket
+      const vigente = () => this.ws === socket && (useAuthStore().token || (clientType === 'kds' ? getKdsDeviceToken() : null)) === authToken
 
       // Promesa para esperar conexión
       return new Promise((resolve) => {
         const timeout = setTimeout(() => {
+          if (!vigente()) { resolve(false); return }
           this.lastError.value = 'Timeout conectando al WebSocket'
+          this.cancelPending = null
           resolve(false)
         }, 10000) // 10 segundos timeout
+        this.cancelPending = () => { clearTimeout(timeout); resolve(false) }
 
-        this.ws!.onopen = (event) => {
+        socket.onopen = (event) => {
+          if (!vigente()) { clearTimeout(timeout); resolve(false); return }
           clearTimeout(timeout)
+          this.cancelPending = null
           // Primer frame obligatorio: auth. El server cierra con 4001 si no
           // llega un token válido dentro de su timeout.
           this.sendAuth(authToken)
@@ -119,11 +122,19 @@ export class WebSocketService {
           resolve(true)
         }
 
-        this.ws!.onmessage = this.handleMessage.bind(this)
-        this.ws!.onclose = this.handleClose.bind(this)
-
-        this.ws!.onerror = () => {
+        socket.onmessage = (event) => { if (vigente()) this.handleMessage(event) }
+        socket.onclose = (event) => {
+          if (!vigente()) { clearTimeout(timeout); resolve(false); return }
           clearTimeout(timeout)
+          this.cancelPending?.()
+          this.cancelPending = null
+          this.handleClose(event, clientType)
+        }
+
+        socket.onerror = () => {
+          if (!vigente()) { clearTimeout(timeout); resolve(false); return }
+          clearTimeout(timeout)
+          this.cancelPending = null
           resolve(false)
         }
       })
@@ -165,6 +176,8 @@ export class WebSocketService {
   disconnect(): void {
     console.log('WebSocket: Desconectando...')
     this.intentionalDisconnect = true
+    this.cancelPending?.()
+    this.cancelPending = null
 
     // Remover event listeners del browser
     this._unregisterBrowserListeners()
@@ -187,7 +200,7 @@ export class WebSocketService {
       this.ws.onclose = null
       this.ws.onerror = null
 
-      if (this.ws.readyState === WebSocket.OPEN) {
+      if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
         this.ws.close(1000, 'Cliente desconectando')
       }
 
@@ -200,6 +213,7 @@ export class WebSocketService {
     this.reconnectAttempts = 0
     this.stats.connectedSince = null
     this.clientType = null
+    this.connectionToken = null
   }
 
   /**
@@ -358,7 +372,7 @@ export class WebSocketService {
   /**
    * Manejar cierre de conexión
    */
-  private handleClose(event: CloseEvent): void {
+  private handleClose(event: CloseEvent, clientType: 'kds' | 'caja' | 'mesero'): void {
     console.log('WebSocket: Conexión cerrada', event.code, event.reason)
     this.isConnected.value = false
     this.stats.connectedSince = null
@@ -367,6 +381,14 @@ export class WebSocketService {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer)
       this.heartbeatTimer = null
+    }
+
+    // Si el servidor rechazó o revocó credenciales (4001/4003), no reconectar
+    // en bucle; notificar para bloquear la pantalla de inmediato.
+    if (event.code === 4001 || event.code === 4003) {
+      this.connectionStatus.value = 'disconnected'
+      this.emit('auth_revoked', { code: event.code, reason: event.reason, clientType })
+      return
     }
 
     // Reconectar en cualquier cierre no-intencional

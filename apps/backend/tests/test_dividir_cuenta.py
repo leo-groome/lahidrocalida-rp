@@ -75,6 +75,11 @@ def test_dividir_por_articulos_replay_idempotente(como_rol, seed, db_session, ad
     cuentas_ids_2 = sorted(c["id"] for c in r2.json()["cuentas"])
     assert cuentas_ids_1 == cuentas_ids_2
 
+    hija = db_session.get(Pedido, cuentas_ids_1[0])
+    hija.estado = "pagado"
+    db_session.commit()
+    assert admin.post(f"/pedidos/{pedido.id}/dividir", json=payload).status_code == 403
+
 
 def test_dividir_por_montos_crea_cuentas_hijas(como_rol, seed, db_session, admin_pin):
     pedido, articulos = _crear_pedido_entregado(db_session, seed)

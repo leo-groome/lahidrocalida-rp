@@ -4,16 +4,27 @@ import logging
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from jose import JWTError, jwt
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from app.auth import KDS_DEVICE_TOKEN_PREFIX, _resolve_kds_device
-from app.core.config import settings
+from app.auth import KDS_DEVICE_TOKEN_PREFIX, _resolve_kds_device, _resolve_user_from_token
 from app.db.session import get_db
-from app.deps import require_roles
+from app.deps import accesos_efectivos, require_roles
 from app.models import Usuario
 from app.utils.timezone import get_mexico_now
 from app.websocket_manager import websocket_manager
+
+# Módulo de acceso (VAL-289, ver app/deps.py:accesos_efectivos) -> grupo de
+# WebSocket al que ese módulo da derecho de conexión.
+_MODULO_A_GRUPO_WS = {"cocina": "kds", "mesero": "mesero", "cajero": "caja"}
+
+
+def _grupos_ws_permitidos(usuario: Usuario) -> list[str]:
+    if usuario.rol == "administrador":
+        return ["kds", "caja", "mesero", "admin"]
+    accesos = accesos_efectivos(usuario)
+    return [grupo for modulo, grupo in _MODULO_A_GRUPO_WS.items() if modulo in accesos]
+
 
 logger = logging.getLogger(__name__)
 
@@ -29,32 +40,17 @@ class WsIdentity:
     user_id: int
     user_role: str
     sucursal_id: int
+    # Grupos (kds/caja/mesero/admin) a los que esta identidad puede
+    # conectarse — ya incluye accesos adicionales por módulo (VAL-289).
+    grupos_permitidos: list[str]
 
 
 async def get_user_from_token(token: str, db: Session) -> Usuario:
     """Validar token JWT y obtener usuario para WebSocket"""
-    try:
-        # Decodificar el token JWT usando la misma lógica que auth.py
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        usuario_id: int = payload.get("sub")
-
-        if not usuario_id:
-            raise HTTPException(status_code=401, detail="Invalid token: no user ID")
-
-        # Buscar usuario en la base de datos
-        user = db.query(Usuario).filter(Usuario.id == usuario_id, Usuario.activo == True).first()
-
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found or inactive")
-
-        return user
-
-    except JWTError as e:
-        logger.error(f"JWT Error validating WebSocket token: {e}")
-        raise HTTPException(status_code=401, detail="Invalid token")
-    except Exception as e:
-        logger.error(f"Error validating WebSocket token: {e}")
+    user = _resolve_user_from_token(token, db)
+    if not user or not user.activo:
         raise HTTPException(status_code=401, detail="Invalid authentication")
+    return user
 
 
 async def get_identity_from_token(token: str, client_type: str, db: Session) -> WsIdentity:
@@ -72,11 +68,19 @@ async def get_identity_from_token(token: str, client_type: str, db: Session) -> 
         if device is None:
             raise HTTPException(status_code=401, detail="Device token inválido o revocado")
         return WsIdentity(
-            user_id=-device.id, user_role="kds_device", sucursal_id=device.sucursal_id
+            user_id=-device.id,
+            user_role="kds_device",
+            sucursal_id=device.sucursal_id,
+            grupos_permitidos=["kds"],
         )
 
     user = await get_user_from_token(token, db)
-    return WsIdentity(user_id=user.id, user_role=user.rol, sucursal_id=user.sucursal_id)
+    return WsIdentity(
+        user_id=user.id,
+        user_role=user.rol,
+        sucursal_id=user.sucursal_id,
+        grupos_permitidos=_grupos_ws_permitidos(user),
+    )
 
 
 async def _safe_close(websocket: WebSocket, code: int, reason: str) -> None:
@@ -148,6 +152,25 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
         # Autenticar usuario o dispositivo KDS
         identity = await get_identity_from_token(token, client_type, db)
 
+        # Se consulta nuevamente la BD antes de cada evento, incluso si la
+        # revocación ocurrió en otro proceso del servidor.
+        def authorized() -> bool:
+            with Session(bind=db.get_bind()) as check_db:
+                if identity.user_role == "kds_device":
+                    device = _resolve_kds_device(token, check_db)
+                    return bool(
+                        device
+                        and -device.id == identity.user_id
+                        and device.sucursal_id == identity.sucursal_id
+                    )
+                user = _resolve_user_from_token(token, check_db)
+                return bool(
+                    user
+                    and user.activo
+                    and user.sucursal_id == identity.sucursal_id
+                    and client_type in _grupos_ws_permitidos(user)
+                )
+
         # Intentar conectar al WebSocket
         connection_success = await websocket_manager.connect(
             websocket=websocket,
@@ -155,6 +178,8 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
             user_id=identity.user_id,
             user_role=identity.user_role,
             sucursal_id=identity.sucursal_id,
+            allowed_groups=identity.grupos_permitidos,
+            authorized=authorized,
         )
 
         if not connection_success:
@@ -165,6 +190,17 @@ async def websocket_endpoint(websocket: WebSocket, client_type: str, db: Session
             while True:
                 # Recibir mensajes del cliente (principalmente para heartbeat)
                 data = await websocket.receive_text()
+
+                # Revalidar también conexiones silenciosas que solo envían ping.
+                try:
+                    permitted = await run_in_threadpool(authorized)
+                except Exception:
+                    logger.exception("No se pudo verificar el acceso WebSocket")
+                    await websocket.close(code=1011, reason="Error temporal de verificación")
+                    break
+                if not permitted:
+                    await websocket.close(code=4003, reason="Acceso revocado")
+                    break
 
                 # Procesar mensajes especiales
                 try:

@@ -28,7 +28,7 @@ def _pedido_pagado(db_session, seed, turno_id, *, metodo, total, prop_ef=0, prop
     return p
 
 
-def test_propinas_cruzadas_en_resumen_y_turno(como_rol, seed, db_session):
+def test_propinas_cruzadas_en_resumen_y_turno(como_rol, seed, db_session, analytics_autorizada):
     client = como_rol("cajero")
     turno_id = client.post("/turnos/iniciar", json={"conteo_inicial": CONTEO}).json()["id"]
 

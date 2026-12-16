@@ -3,9 +3,10 @@ import json
 import logging
 import time
 import uuid
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from fastapi import WebSocket
+from starlette.concurrency import run_in_threadpool
 
 from app.utils.timezone import get_mexico_now
 
@@ -19,8 +20,16 @@ ACK_TIMEOUT_SECONDS = 60
 
 
 class ConnectionInfo:
-    def __init__(self, websocket: WebSocket, user_id: int, user_role: str, sucursal_id: int):
+    def __init__(
+        self,
+        websocket: WebSocket,
+        user_id: int,
+        user_role: str,
+        sucursal_id: int,
+        authorized: Callable[[], bool],
+    ):
         self.websocket = websocket
+        self.authorized = authorized
         self.user_id = user_id
         self.user_role = user_role
         self.sucursal_id = sucursal_id
@@ -41,21 +50,6 @@ class WebSocketManager:
             "mesero": [],  # Waiters
             "admin": [],  # Administrators (receive all updates)
         }
-
-        # Mapeo de roles a grupos permitidos
-        self.role_to_groups = {
-            "cocina": ["kds"],
-            "cajero": ["caja"],
-            "mesero": ["mesero"],
-            "administrador": ["kds", "caja", "mesero", "admin"],
-            # Dispositivo KDS autenticado con token de larga duración (no un
-            # usuario): solo lectura, solo grupo kds.
-            "kds_device": ["kds"],
-        }
-
-    def _get_allowed_groups(self, user_role: str) -> List[str]:
-        """Obtiene los grupos permitidos para un rol específico"""
-        return self.role_to_groups.get(user_role, [])
 
     def update_last_ping(self, websocket: WebSocket):
         """Actualiza el timestamp del último ping recibido para una conexión"""
@@ -125,7 +119,14 @@ class WebSocketManager:
                 )
 
     async def connect(
-        self, websocket: WebSocket, client_type: str, user_id: int, user_role: str, sucursal_id: int
+        self,
+        websocket: WebSocket,
+        client_type: str,
+        user_id: int,
+        user_role: str,
+        sucursal_id: int,
+        allowed_groups: List[str],
+        authorized: Callable[[], bool],
     ):
         """Registrar un cliente WebSocket ya aceptado y autenticado.
 
@@ -133,15 +134,18 @@ class WebSocketManager:
         se acepta antes de autenticar porque el token llega como primer mensaje
         de la conexión (ver `websocket_routes.websocket_endpoint`), no en el
         query string. Este método NO acepta la conexión.
+
+        `allowed_groups`: grupos (kds/caja/mesero/admin) que el caller ya
+        calculó para este usuario — incluye accesos adicionales por módulo
+        (VAL-289: puede_cocina/puede_meseros/puede_caja), no solo el rol
+        crudo. Ver `websocket_routes.get_identity_from_token`.
         """
         try:
-            # Validar que el rol tiene permisos para este tipo de cliente
-            allowed_groups = self._get_allowed_groups(user_role)
             if client_type not in allowed_groups:
                 await websocket.close(code=4003, reason="Unauthorized for this client type")
                 return False
 
-            connection_info = ConnectionInfo(websocket, user_id, user_role, sucursal_id)
+            connection_info = ConnectionInfo(websocket, user_id, user_role, sucursal_id, authorized)
             self.connections[client_type].append(connection_info)
 
             logger.info(
@@ -149,7 +153,7 @@ class WebSocketManager:
             )
 
             # Enviar mensaje de bienvenida
-            await self._send_to_connection(
+            sent = await self._send_to_connection(
                 connection_info,
                 {
                     "type": "connection_established",
@@ -157,7 +161,7 @@ class WebSocketManager:
                 },
             )
 
-            return True
+            return sent
 
         except Exception as e:
             logger.error(f"Error connecting WebSocket: {e}")
@@ -174,10 +178,29 @@ class WebSocketManager:
     async def _send_to_connection(self, connection: ConnectionInfo, message: dict):
         """Enviar mensaje a una conexión específica"""
         try:
+            permitted = await run_in_threadpool(connection.authorized)
+        except Exception:
+            logger.exception("No se pudo verificar acceso WebSocket")
+            try:
+                await connection.websocket.close(code=1011, reason="Error temporal de verificación")
+            except Exception:
+                pass
+            await self.disconnect(connection.websocket)
+            return False
+        try:
+            if not permitted:
+                await connection.websocket.close(code=4003, reason="Acceso revocado")
+                await self.disconnect(connection.websocket)
+                return False
             await connection.websocket.send_text(json.dumps(message))
             return True
         except Exception as e:
             logger.warning(f"Failed to send message to connection {connection.user_id}: {e}")
+            try:
+                await connection.websocket.close(code=1011, reason="Error temporal de conexión")
+            except Exception:
+                pass
+            await self.disconnect(connection.websocket)
             return False
 
     async def _broadcast_to_group(
@@ -196,11 +219,14 @@ class WebSocketManager:
         if client_type not in self.connections:
             return
 
+        if sucursal_id is None:
+            logger.warning("Evento %s omitido: falta sucursal", message.get("type"))
+            return
+
         connections = self.connections[client_type]
 
         # Filtrar por sucursal si se especifica
-        if sucursal_id is not None:
-            connections = [conn for conn in connections if conn.sucursal_id == sucursal_id]
+        connections = [conn for conn in connections if conn.sucursal_id == sucursal_id]
 
         if not connections:
             return
@@ -237,6 +263,32 @@ class WebSocketManager:
                     conn.pending_acks.pop(message_id, None)
                     return
 
+    @staticmethod
+    def _pedido_operativo(pedido: dict) -> dict:
+        """Datos de cocina y meseros, sin información financiera."""
+        campos = {
+            "id",
+            "numero_display",
+            "mesa",
+            "estado",
+            "tipo_orden",
+            "sucursal_id",
+            "fecha_creacion",
+        }
+        item_campos = {"id", "platillo_id", "cantidad", "modificaciones", "estado_item"}
+        platillo_campos = {"id", "nombre", "categoria", "kds_name"}
+        resultado = {k: v for k, v in pedido.items() if k in campos}
+        if "articulos_pedido" in pedido:
+            resultado["articulos_pedido"] = []
+            for item in pedido["articulos_pedido"]:
+                limpio = {k: v for k, v in item.items() if k in item_campos}
+                if isinstance(item.get("platillo"), dict):
+                    limpio["platillo"] = {
+                        k: v for k, v in item["platillo"].items() if k in platillo_campos
+                    }
+                resultado["articulos_pedido"].append(limpio)
+        return resultado
+
     async def notify_pedido_created(self, pedido_data: dict):
         """Notificar creación de nuevo pedido"""
         message = {
@@ -245,15 +297,25 @@ class WebSocketManager:
         }
 
         sucursal_id = pedido_data.get("sucursal_id")
+        operativo = {
+            **message,
+            "data": {**message["data"], "pedido": self._pedido_operativo(pedido_data)},
+        }
+        if pedido_data.get("estado") in {"pagado", "cancelado", "dividido", "entregado_repartidor"}:
+            minimo = {"id": pedido_data.get("id"), "estado": pedido_data["estado"]}
+            message = {**message, "data": {**message["data"], "pedido": minimo}}
+            operativo = message
 
         # Notificar a KDS (cocina ve nuevos pedidos)
-        await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_data.get("id"))
+        await self._broadcast_to_group(
+            "kds", operativo, sucursal_id, pedido_id=pedido_data.get("id")
+        )
 
         # Notificar a CAJA (necesita ver todos los pedidos nuevos para overview)
         await self._broadcast_to_group("caja", message, sucursal_id)
 
         # Notificar a MESEROS (necesitan actualizar mesas ocupadas en tiempo real)
-        await self._broadcast_to_group("mesero", message, sucursal_id)
+        await self._broadcast_to_group("mesero", operativo, sucursal_id)
 
         # Notificar a administradores
         await self._broadcast_to_group("admin", message, sucursal_id)
@@ -275,36 +337,47 @@ class WebSocketManager:
         }
 
         sucursal_id = pedido_data.get("sucursal_id")
+        operativo = {
+            **message,
+            "data": {**message["data"], "pedido": self._pedido_operativo(pedido_data)},
+        }
+        if nuevo_estado in {"pagado", "cancelado", "dividido", "entregado_repartidor"}:
+            minimo = {"id": pedido_id, "estado": nuevo_estado}
+            message = {**message, "data": {**message["data"], "pedido": minimo}}
+            operativo = message
 
         # CAJA y MESERO necesitan VER TODOS los cambios para el overview y seguimiento completo
         await self._broadcast_to_group("caja", message, sucursal_id)
-        await self._broadcast_to_group("mesero", message, sucursal_id)
+        await self._broadcast_to_group("mesero", operativo, sucursal_id)
 
         # Lógica de notificación específica por estado
         if nuevo_estado in ["pendiente", "preparando"]:
             # Notificar a cocina
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "listo":
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "entregado":
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "cuenta_solicitada":
             pass
 
         elif nuevo_estado == "pagado":
             # Notificar a todos (pedido completado)
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "cancelado":
             # Notificar a todos
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         elif nuevo_estado == "dividido":
             # Notificar a todos para que retiren el pedido original
-            await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
+
+        elif nuevo_estado == "entregado_repartidor":
+            await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
 
         # Siempre notificar a administradores
         await self._broadcast_to_group("admin", message, sucursal_id)
@@ -327,13 +400,21 @@ class WebSocketManager:
         }
 
         sucursal_id = pedido_data.get("sucursal_id")
+        operativo = {
+            **message,
+            "data": {**message["data"], "pedido": self._pedido_operativo(pedido_data)},
+        }
+        if pedido_data.get("estado") in {"pagado", "cancelado", "dividido", "entregado_repartidor"}:
+            minimo = {"id": pedido_id, "estado": pedido_data["estado"]}
+            message = {**message, "data": {**message["data"], "pedido": minimo}}
+            operativo = message
 
         # CAJA y MESERO necesitan ver progreso de artículos para overview completo
         await self._broadcast_to_group("caja", message, sucursal_id)
-        await self._broadcast_to_group("mesero", message, sucursal_id)
+        await self._broadcast_to_group("mesero", operativo, sucursal_id)
 
         # Notificar principalmente a KDS y admin
-        await self._broadcast_to_group("kds", message, sucursal_id, pedido_id=pedido_id)
+        await self._broadcast_to_group("kds", operativo, sucursal_id, pedido_id=pedido_id)
         await self._broadcast_to_group("admin", message, sucursal_id)
 
         logger.info(
@@ -342,6 +423,9 @@ class WebSocketManager:
 
     async def notify_print_ticket(self, pedido_data: dict):
         """Notificar solicitud de impresión manual de ticket"""
+        if pedido_data.get("sucursal_id") is None:
+            logger.warning("Ticket omitido: falta sucursal para aislar el evento")
+            return
         message = {
             "type": "print_ticket",
             "data": {

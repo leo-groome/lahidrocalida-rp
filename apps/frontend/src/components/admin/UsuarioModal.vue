@@ -47,6 +47,17 @@
             <input v-model="form.activo" type="checkbox" role="switch" class="peer sr-only">
             <span class="relative h-7 w-12 shrink-0 rounded-full bg-slate-300 transition-colors peer-checked:bg-emerald-500 after:absolute after:top-0.5 after:left-0.5 after:h-6 after:w-6 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" aria-hidden="true"></span>
           </label>
+
+          <div v-if="form.rol !== 'administrador'" class="space-y-1.5">
+            <span :class="etiqueta">Accesos al portal del personal</span>
+            <p class="text-xs font-medium text-slate-400">Selecciona los módulos a los que puede acceder.</p>
+            <label v-for="m in modulosAdicionales" :key="m.key" class="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 px-4 py-3">
+              <span class="text-sm font-black text-slate-800">{{ m.label }}</span>
+              <input :checked="form[m.key]" @change="form[m.key] = ($event.target as HTMLInputElement).checked" type="checkbox" role="switch" class="peer sr-only">
+              <span class="relative h-7 w-12 shrink-0 rounded-full bg-slate-300 transition-colors peer-checked:bg-emerald-500 after:absolute after:top-0.5 after:left-0.5 after:h-6 after:w-6 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" aria-hidden="true"></span>
+            </label>
+          </div>
+
           <label v-if="!usuario" class="block space-y-1.5">
             <span :class="etiqueta">Sucursal (ID)</span>
             <input v-model.number="form.sucursal_id" type="number" min="1" required :class="campo">
@@ -154,7 +165,15 @@ const form = reactive({
   rol: props.usuario?.rol ?? 'mesero',
   sucursal_id: props.usuario?.sucursal_id ?? 1,
   activo: props.usuario?.activo ?? true,
+  puede_cocina: props.usuario?.puede_cocina ?? false,
+  puede_meseros: props.usuario?.puede_meseros ?? false,
+  puede_caja: props.usuario?.puede_caja ?? false,
 })
+const modulosAdicionales = [
+  { key: 'puede_cocina' as const, label: 'Cocina' },
+  { key: 'puede_meseros' as const, label: 'Meseros' },
+  { key: 'puede_caja' as const, label: 'Caja' },
+]
 const pago = reactive<{ tarifa_hora: number | null; tarifa_hora_extra: number | null; horas_jornada: number; base_semanal: number | null; base_diaria: number | null }>({
   tarifa_hora: null, tarifa_hora_extra: null, horas_jornada: 8, base_semanal: null, base_diaria: null,
 })
@@ -232,6 +251,9 @@ function guardar() {
   if (!u || form.rol !== u.rol) data.rol = form.rol
   if (!u || form.activo !== u.activo) data.activo = form.activo
   if (!u || form.sucursal_id !== u.sucursal_id) data.sucursal_id = form.sucursal_id
+  if (!u || form.puede_cocina !== (u.puede_cocina ?? false)) data.puede_cocina = form.puede_cocina
+  if (!u || form.puede_meseros !== (u.puede_meseros ?? false)) data.puede_meseros = form.puede_meseros
+  if (!u || form.puede_caja !== (u.puede_caja ?? false)) data.puede_caja = form.puede_caja
   if (form.pin.trim()) data.pin = form.pin.trim()
 
   let pagoPayload = null

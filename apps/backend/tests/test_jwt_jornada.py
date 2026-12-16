@@ -72,3 +72,10 @@ def test_sesion_emitida_despues_de_la_revocacion_se_acepta(db_session, seed):
 
     user = _resolve_user_from_token(token, db_session)
     assert user is not None
+
+
+def test_sesion_sin_iat_se_rechaza_si_usuario_revoco_sesiones(db_session, seed):
+    token = jwt.encode({"sub": str(seed["usuario"].id)}, SECRET_KEY, algorithm=ALGORITHM)
+    seed["usuario"].sesiones_validas_desde = get_mexico_now()
+    db_session.commit()
+    assert _resolve_user_from_token(token, db_session) is None

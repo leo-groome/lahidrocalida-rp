@@ -315,3 +315,74 @@ CFDI · inventario y stock (llega en el plan v2).
 **Colores corporativos:** `#00126D` (azul) · `#FDB700` (amarillo).
 
 **Puertos:** backend 8000 · frontend 5173 · print service 3001.
+
+
+### Portal del personal (VAL-289)
+
+Cocina, Meseros y Caja se autorizan por permisos independientes por usuario.
+La migración conserva el módulo asociado al rol de cada cuenta existente.
+Los administradores mantienen sus permisos; Caja no concede Administración.
+Las peticiones verifican permisos vigentes y WebSocket los vuelve a consultar
+antes de enviar eventos. Una cuenta sin módulos verá el aviso de acceso no configurado.
+
+En la base local usada durante el desarrollo se aplicó una versión anterior de
+la migración `d6e7f8a91930`; Alembic no repetirá su backfill modificado. Para
+validar la migración completa, usar una base de pruebas nueva desde la revisión
+anterior; no repetir el backfill sobre datos con permisos ya personalizados.
+
+La migración se verificó sobre una copia aislada de la base local: las 18
+cuentas conservaron todos sus datos previos y los permisos correspondientes a
+su rol. Antes de promover a producción, verificar la revisión Alembic y los
+roles existentes en esa base, y contar con una copia recuperable. El downgrade
+elimina las tres columnas y, por tanto, los accesos personalizados nuevos.
+
+El acceso a los reportes financieros de Caja requiere una autorización de PIN
+temporal de diez minutos vinculada a la sesión. Las migraciones del portal ahora
+incluyen `e7f809ba2041`, que crea la tabla de autorizaciones temporales. El
+arqueo y el cierre de turno siguen usando el resumen operativo de turnos.
+
+En el PR 36, las cuentas de Compras también acceden al portal de personal y
+conservan Registro rápido. Los cambios propuestos para KDS exigen credencial de
+usuario o dispositivo en listado y detalle de pedidos; los dispositivos solo
+reciben el DTO operativo de su sucursal. La activación se hace introduciendo la
+credencial en pantalla, no en la URL. Antes de desplegar, inventariar pantallas,
+aprovisionar y probar cada una con un token propio, validar REST y WebSocket,
+polling, revocación, reinicio y caché PWA, y coordinar una ventana con Cocina.
+La retirada del acceso legado afectará pantallas no migradas (VAL-294); no
+promover estos cambios hasta terminar ese inventario y validación. Una reversión
+debe conservar autenticación y aislamiento, sin reabrir acceso público global.
+
+Política acordada para Caja: sin PIN, el cajero solo consulta el efectivo
+necesario para el arqueo. El resumen operativo omite comandas e importes Uber;
+el detalle requiere el grant temporal de analíticas asociado a la sesión.
+Las respuestas de turno no incluyen ventas ni cantidad Uber; el detalle
+autorizado se consulta en `GET /turnos/{id}/resumen/detallado`.
+
+Los eventos de impresión requieren sucursal. El canal compartido de Caja no
+difunde tickets finales: la impresión de históricos debe realizarla el cliente
+autorizado tras obtener el pedido con el grant de analíticas. Validar el servicio
+de impresión específico de cada instalación antes de desplegar.
+
+VAL-297 restringe las lecturas de gastos a Administración, Compras y cuentas con
+acceso a Caja. Administración y Compras conservan el acceso a nómina; Caja solo
+accede a gastos operativos, sin consultar ni modificar nómina o sus adjuntos.
+El arqueo continúa calculando el efectivo esperado en el backend.
+
+Si falla temporalmente la consulta de autorización de WebSocket, el servidor
+cierra la conexión con código recuperable 1011 sin enviar eventos; el cliente
+puede reconectar. La revocación comprobada mantiene el cierre 4003 y bloquea el
+acceso. Antes de desplegar, verificar recuperación y revocación en las pantallas
+KDS reales, además del inventario y activación indicados arriba.
+
+La revalidación del portal conserva la sesión y los últimos permisos conocidos
+ante errores temporales; sin permisos previamente verificados no abre rutas
+privadas. Una revocación confirmada sigue invalidando el acceso. El historial
+de precios filtra por sucursal para Caja y Compras; Administración conserva la
+consulta global. El KDS descarta respuestas anteriores al bloqueo y requiere
+validar una credencial nueva antes de recuperar los pedidos.
+Si se revoca únicamente un canal WebSocket de una cuenta con varios módulos,
+el módulo revocado permanece bloqueado y otro módulo puede sincronizar después
+de consultar nuevamente sus permisos al servidor. Si no se pueden verificar
+los permisos durante el primer inicio de sesión, el formulario permite reintentar.
+Al cambiar de módulo o identidad, el cliente cierra el WebSocket anterior y
+descarta sus eventos tardíos antes de abrir el canal correspondiente.

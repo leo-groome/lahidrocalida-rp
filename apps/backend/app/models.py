@@ -54,6 +54,11 @@ class Usuario(Base):
     # Revocación selectiva de sesiones: un JWT con `iat` anterior a este valor
     # se rechaza en get_current_user, aunque no haya expirado todavía.
     sesiones_validas_desde = Column(DateTime(timezone=True), nullable=True)
+    # Permisos independientes del portal del personal (VAL-289).
+    # La migración conserva el acceso previamente asignado por rol.
+    puede_cocina = Column(Boolean, nullable=False, default=False)
+    puede_meseros = Column(Boolean, nullable=False, default=False)
+    puede_caja = Column(Boolean, nullable=False, default=False)
 
     # Relaciones
     sucursal = relationship("Sucursal", back_populates="usuarios")
@@ -589,6 +594,20 @@ class AutorizacionPin(Base):
     autorizado_por_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     pedido_id = Column(Integer, ForeignKey("pedidos.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)
+
+
+class AccesoAnaliticas(Base):
+    """Autorización corta, revocable y atada a una sesión y administrador."""
+
+    __tablename__ = "accesos_analiticas"
+
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    sesion_hash = Column(String(64), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    autorizador_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    expira_en = Column(DateTime(timezone=True), nullable=False)
+    revocado_en = Column(DateTime(timezone=True))
 
 
 class KdsDevice(Base):

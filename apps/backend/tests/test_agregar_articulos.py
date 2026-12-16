@@ -61,6 +61,19 @@ def test_replay_con_mismo_client_request_id_no_duplica(como_rol, seed, db_sessio
     assert len(articulos) == 1  # no se duplicó
 
 
+def test_replay_no_expone_pedido_final(como_rol, seed, db_session):
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    payload = {
+        "articulos": [{"platillo_id": seed["platillos"][0].id, "cantidad": 1}],
+        "client_request_id": "replay-final",
+    }
+    cliente = como_rol("mesero")
+    assert cliente.put(f"/pedidos/{pedido.id}/agregar-articulos", json=payload).status_code == 200
+    pedido.estado = "pagado"
+    db_session.commit()
+    assert cliente.put(f"/pedidos/{pedido.id}/agregar-articulos", json=payload).status_code == 403
+
+
 def test_agregar_a_listo_conserva_estados_y_permite_terminar(como_rol, seed, db_session):
     pedido = _crear_pedido_pendiente(db_session, seed)
     pedido.estado = "listo"

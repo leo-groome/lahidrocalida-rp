@@ -1,9 +1,11 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import type { Modulo } from '../utils/permisos'
 
 const Login = () => import('../views/Login.vue')
 const AdminLogin = () => import('../views/AdminLogin.vue')
 const AdminHub = () => import('../views/AdminHub.vue')
+const PersonalHub = () => import('../views/PersonalHub.vue')
 const ClockInView = () => import('../views/ClockInView.vue')
 const MeseroView = () => import('../views/MeseroView.vue')
 const CajaView = () => import('../views/CajaView.vue')
@@ -13,6 +15,14 @@ const AdminView = () => import('../views/AdminView.vue')
 const ComprasView = () => import('../views/ComprasView.vue')
 const RegistroRapidoView = () => import('../views/RegistroRapidoView.vue')
 
+// Destino tras login / tras acceso denegado, por rol. 'personal-hub' para
+// quien cubre módulos de staff (VAL-289): landing con solo lo habilitado,
+// no un atajo fijo que podría ya no estar autorizado si se revocó.
+const porRol: Record<string, string> = {
+  cajero: 'personal-hub', mesero: 'personal-hub', cocina: 'personal-hub',
+  compras: 'personal-hub', administrador: 'admin-hub',
+}
+
 const routes: RouteRecordRaw[] = [
   {
     // start_url del PWA: sesión activa → vista de su rol; si no, login.
@@ -21,19 +31,16 @@ const routes: RouteRecordRaw[] = [
     component: Login,
     beforeEnter: () => {
       const auth = useAuthStore()
-      const porRol: Record<string, string> = {
-        cajero: 'caja', mesero: 'mesero', cocina: 'kds-manager',
-        compras: 'registro-rapido', administrador: 'admin-hub',
-      }
       const name = auth.isAuthenticated && auth.role ? porRol[auth.role] : undefined
       return { name: name ?? 'login' }
     },
   },
   { path: '/login', name: 'login', component: Login, meta: { public: true } },
-  { path: '/mesero', name: 'mesero', component: MeseroView, meta: { requiresAuth: true, roles: ['mesero', 'administrador'] } },
-  { path: '/caja', name: 'caja', component: CajaView, meta: { requiresAuth: true, roles: ['cajero', 'administrador'] } },
+  { path: '/personal', name: 'personal-hub', component: PersonalHub, meta: { requiresAuth: true, roles: ['mesero', 'cajero', 'cocina', 'compras'] } },
+  { path: '/mesero', name: 'mesero', component: MeseroView, meta: { requiresAuth: true, modulo: 'mesero' } },
+  { path: '/caja', name: 'caja', component: CajaView, meta: { requiresAuth: true, modulo: 'caja' } },
   { path: '/kds-view', name: 'kds-view', component: KDSView, meta: { public: true } },
-  { path: '/kds-manager', name: 'kds-manager', component: KDSManager, meta: { requiresAuth: true, roles: ['cocina', 'administrador'] } },
+  { path: '/kds-manager', name: 'kds-manager', component: KDSManager, meta: { requiresAuth: true, modulo: 'cocina' } },
   { path: '/admin-hub', name: 'admin-hub', component: AdminHub, meta: { requiresAuth: true, roles: ['administrador'] } },
   { path: '/admin', name: 'admin', component: AdminView, meta: { requiresAuth: true, roles: ['administrador'] } },
   { path: '/compras', name: 'compras', component: ComprasView, meta: { requiresAuth: true, roles: ['compras', 'administrador'] } },
@@ -50,31 +57,29 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (!auth.user && auth.token) {
+  // Consultar los permisos actuales también en sesiones ya iniciadas.
+  if (auth.token && !to.meta.public) {
     await auth.fetchMe()
   }
   if (to.meta.public) return true
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
-  if (to.meta.roles && auth.role && Array.isArray(to.meta.roles)) {
-    if (!(to.meta.roles as string[]).includes(auth.role)) {
-      // fallback por rol
-      switch (auth.role as any) {
-        case 'cajero':
-          return { name: 'caja' }
-        case 'mesero':
-          return { name: 'mesero' }
-        case 'cocina':
-          return { name: 'kds-manager' }
-        case 'compras':
-          return { name: 'compras' }
-        case 'administrador':
-          return { name: 'admin' }
-        default:
-          return { name: 'login' }
-      }
-    }
+  // Sin permisos verificados no se habilita una ruta privada durante un fallo
+  // de red; la sesión se conserva para reintentar al recuperar la conexión.
+  if (to.meta.requiresAuth && !auth.user) return false
+
+  const denegado = to.meta.modulo
+    ? !auth.tieneAcceso(to.meta.modulo as Modulo)
+    : Boolean(to.meta.roles && auth.role && Array.isArray(to.meta.roles) && !(to.meta.roles as string[]).includes(auth.role))
+
+  if (denegado) {
+    // fallback por rol — 'personal-hub' para staff: un módulo revocado no
+    // debe mandar de vuelta a sí mismo (ya no autorizado), ni a otro módulo
+    // al azar.
+    const destino = auth.role ? porRol[auth.role] : undefined
+    return { name: destino ?? 'login' }
   }
+
   return true
 })

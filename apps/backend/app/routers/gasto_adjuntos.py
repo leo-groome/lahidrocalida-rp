@@ -50,12 +50,17 @@ def _gasto_de_mi_sucursal(
         query = query.with_for_update().populate_existing()
     gasto = query.first()
     # 404 (no 403) cuando es de otra sucursal: no revelar que el gasto existe.
-    if gasto is None or gasto.sucursal_id != user.sucursal_id:
+    if (
+        gasto is None
+        or gasto.sucursal_id != user.sucursal_id
+        or (gasto.tipo_gasto == "nomina" and user.rol not in ("administrador", "compras"))
+    ):
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
     return gasto
 
 
 def _adjunto_de_mi_sucursal(db: Session, gasto_id: int, adjunto_id: int, user: Usuario):
+    _gasto_de_mi_sucursal(db, gasto_id, user)
     adjunto = (
         db.query(GastoAdjunto)
         .filter(
