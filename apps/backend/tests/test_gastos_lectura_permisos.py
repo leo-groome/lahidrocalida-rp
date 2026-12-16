@@ -2,6 +2,9 @@
 
 import pytest
 
+from app.main import app
+from app.services.storage import LocalStorage, get_storage
+
 
 @pytest.mark.parametrize("rol", ["mesero", "cocina"])
 def test_lecturas_gastos_denegadas_sin_modulo(client, seed, rol):
@@ -35,7 +38,7 @@ def test_acceso_caja_adicional_da_permiso(client, seed):
     assert client.get("/gastos/").status_code == 403
 
 
-def test_caja_no_lee_ni_modifica_nomina(client, db_session, seed):
+def test_caja_no_lee_ni_modifica_nomina(client, db_session, seed, tmp_path):
     from app.models import Gasto
 
     sucursal = seed["sucursal"].id
@@ -53,7 +56,11 @@ def test_caja_no_lee_ni_modifica_nomina(client, db_session, seed):
     assert [g["id"] for g in listado["items"]] == [compra.id]
     assert client.get(f"/gastos/{nomina.id}").status_code == 404
     assert client.get(f"/gastos/{nomina.id}/adjuntos").status_code == 404
-    assert client.get(f"/gastos/{nomina.id}/adjuntos/1/archivo").status_code == 404
+    app.dependency_overrides[get_storage] = lambda: LocalStorage(str(tmp_path))
+    try:
+        assert client.get(f"/gastos/{nomina.id}/adjuntos/1/archivo").status_code == 404
+    finally:
+        app.dependency_overrides.pop(get_storage, None)
     assert client.delete(f"/gastos/{nomina.id}").status_code == 404
     assert (
         client.put(
