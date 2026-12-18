@@ -61,6 +61,9 @@ def _pedido_kds(pedido: Pedido) -> dict:
         # Nombre del cliente: necesario en cocina para anunciar pedidos para
         # llevar sin mesa asignada (VAL-298). No es dato financiero.
         "nombre_cliente": pedido.nombre_cliente,
+        # Mesero que tomó el pedido: cocina lo usa para resolver dudas sobre
+        # la comanda (VAL-298). Tampoco es dato financiero.
+        "usuario_nombre": pedido.usuario_nombre,
         "estado": pedido.estado,
         "tipo_orden": pedido.tipo_orden,
         "sucursal_id": pedido.sucursal_id,
@@ -348,6 +351,7 @@ async def create_pedido(
                     "id": pedido.id,
                     "numero_display": pedido.numero_display,
                     "nombre_cliente": pedido.nombre_cliente,
+                    "usuario_nombre": pedido.usuario_nombre,
                     "mesa": pedido.mesa,
                     "total": float(pedido.total),
                     "estado": pedido.estado,
@@ -1256,6 +1260,7 @@ async def update_pedido(
                 "id": pedido.id,
                 "numero_display": pedido.numero_display,
                 "nombre_cliente": pedido.nombre_cliente,
+                "usuario_nombre": pedido.usuario_nombre,
                 "mesa": pedido.mesa,
                 "total": float(pedido.total),
                 "estado": pedido.estado,
@@ -1387,6 +1392,7 @@ async def update_articulo_estado(
                 "id": pedido.id,
                 "numero_display": pedido.numero_display,
                 "nombre_cliente": pedido.nombre_cliente,
+                "usuario_nombre": pedido.usuario_nombre,
                 "mesa": pedido.mesa,
                 "total": float(pedido.total),
                 "estado": pedido.estado,
@@ -1648,6 +1654,7 @@ async def agregar_articulos_pedido(
             "id": pedido.id,
             "numero_display": pedido.numero_display,
             "nombre_cliente": pedido.nombre_cliente,
+            "usuario_nombre": pedido.usuario_nombre,
             "mesa": pedido.mesa,
             "total": float(pedido.total),
             "estado": pedido.estado,
@@ -1815,6 +1822,7 @@ async def actualizar_articulos_pedido(
             "id": pedido.id,
             "numero_display": pedido.numero_display,
             "nombre_cliente": pedido.nombre_cliente,
+            "usuario_nombre": pedido.usuario_nombre,
             "mesa": pedido.mesa,
             "total": float(pedido.total),
             "estado": pedido.estado,

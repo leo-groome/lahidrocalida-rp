@@ -202,6 +202,7 @@ class PedidoKds(BaseModel):
     numero_display: str
     mesa: Optional[str] = None
     nombre_cliente: Optional[str] = None
+    usuario_nombre: Optional[str] = None
     estado: str
     tipo_orden: str
     sucursal_id: int

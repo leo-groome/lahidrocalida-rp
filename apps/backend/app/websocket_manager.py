@@ -273,6 +273,8 @@ class WebSocketManager:
             # Para llevar sin mesa: cocina/meseros necesitan el nombre para
             # anunciar el pedido. No es información financiera (VAL-298).
             "nombre_cliente",
+            # Mesero que tomó el pedido: igual de operativo, no financiero.
+            "usuario_nombre",
             "estado",
             "tipo_orden",
             "sucursal_id",
