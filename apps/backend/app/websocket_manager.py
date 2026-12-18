@@ -270,6 +270,9 @@ class WebSocketManager:
             "id",
             "numero_display",
             "mesa",
+            # Para llevar sin mesa: cocina/meseros necesitan el nombre para
+            # anunciar el pedido. No es información financiera (VAL-298).
+            "nombre_cliente",
             "estado",
             "tipo_orden",
             "sucursal_id",

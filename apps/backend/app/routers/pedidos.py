@@ -58,6 +58,9 @@ def _pedido_kds(pedido: Pedido) -> dict:
         "id": pedido.id,
         "numero_display": pedido.numero_display,
         "mesa": pedido.mesa,
+        # Nombre del cliente: necesario en cocina para anunciar pedidos para
+        # llevar sin mesa asignada (VAL-298). No es dato financiero.
+        "nombre_cliente": pedido.nombre_cliente,
         "estado": pedido.estado,
         "tipo_orden": pedido.tipo_orden,
         "sucursal_id": pedido.sucursal_id,

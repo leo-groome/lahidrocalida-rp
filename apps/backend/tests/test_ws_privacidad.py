@@ -32,7 +32,9 @@ async def test_eventos_filtran_datos_financieros_por_canal():
     }
     for canal in ("kds", "mesero"):
         assert "total" not in mensajes[canal]
-        assert "nombre_cliente" not in mensajes[canal]
+        # nombre_cliente SÍ viaja a kds/mesero (VAL-298): necesario para
+        # anunciar pedidos para llevar sin mesa; no es dato financiero.
+        assert mensajes[canal]["nombre_cliente"] == "privado"
         assert "precio_cobrado" not in mensajes[canal]["articulos_pedido"][0]
         assert "precio" not in mensajes[canal]["articulos_pedido"][0]["platillo"]
     assert mensajes["caja"]["total"] == 100

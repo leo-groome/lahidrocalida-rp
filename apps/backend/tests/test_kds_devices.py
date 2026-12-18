@@ -46,7 +46,10 @@ def test_token_de_dispositivo_filtra_por_sucursal(como_rol, client, db_session, 
     data = r.json()
     assert len(data) == 20  # los 20 pedidos del seed (sucursal Centro); el de "Sur" queda fuera
     assert all(p["sucursal_id"] == seed["sucursal"].id for p in data)
-    assert "total" not in data[0] and "nombre_cliente" not in data[0]
+    # nombre_cliente SÍ viaja al KDS (VAL-298): cocina lo necesita para
+    # anunciar pedidos para llevar sin mesa. Lo que se sigue ocultando es
+    # información financiera.
+    assert "total" not in data[0]
     assert "precio_cobrado" not in data[0]["articulos_pedido"][0]
     assert "precio" not in data[0]["articulos_pedido"][0]["platillo"]
     assert (
@@ -59,7 +62,7 @@ def test_token_de_dispositivo_filtra_por_sucursal(como_rol, client, db_session, 
         f"/pedidos/{data[0]['id']}", headers={"Authorization": f"Bearer {device['token']}"}
     )
     assert detalle.status_code == 200
-    assert "total" not in detalle.json() and "nombre_cliente" not in detalle.json()
+    assert "total" not in detalle.json()
     assert "precio_cobrado" not in detalle.json()["articulos_pedido"][0]
     pedido_propio = db_session.get(Pedido, data[0]["id"])
     pedido_propio.estado = "pagado"
