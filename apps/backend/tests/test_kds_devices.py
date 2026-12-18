@@ -1,6 +1,8 @@
 """Device token del KDS: emisión desde /admin, scope por sucursal, revocación."""
 
-from app.models import Pedido, Sucursal
+from decimal import Decimal
+
+from app.models import Pedido, Sucursal, Turno
 
 
 def test_crear_dispositivo_devuelve_token_una_vez(como_rol, seed, admin_pin):
@@ -79,6 +81,53 @@ def test_token_de_dispositivo_filtra_por_sucursal(como_rol, client, db_session, 
         ).status_code
         == 403
     )
+
+
+def test_nombre_cliente_y_mesero_llegan_con_valor_real_al_dispositivo_kds(
+    como_rol, client, db_session, seed, admin_pin
+):
+    """Regresión VAL-298: no basta con que falten las claves financieras —
+    hay que verificar que nombre_cliente/usuario_nombre lleguen con el valor
+    correcto, en listado y en detalle, para un pedido para llevar sin mesa."""
+    admin_client = como_rol("administrador", id=admin_pin["usuario"].id)
+    device = admin_client.post(
+        "/admin/kds-devices", json={"nombre": "TV Centro", "sucursal_id": seed["sucursal"].id}
+    ).json()
+
+    turno = Turno(
+        sucursal_id=seed["sucursal"].id,
+        usuario_id=seed["usuario"].id,
+        total_inicial=Decimal("500"),
+        estado="abierto",
+    )
+    db_session.add(turno)
+    db_session.commit()
+
+    mesero_client = como_rol("mesero", id=seed["usuario"].id, nombre="Leo")
+    r_crear = mesero_client.post(
+        "/pedidos/",
+        json={
+            "nombre_cliente": "Ana Pérez",
+            "mesa": None,
+            "tipo_orden": "llevar",
+            "articulos": [{"platillo_id": seed["platillos"][0].id, "cantidad": 1}],
+        },
+    )
+    assert r_crear.status_code == 201
+    pedido_id = r_crear.json()["id"]
+
+    headers_kds = {"Authorization": f"Bearer {device['token']}"}
+    listado = client.get("/pedidos", headers=headers_kds).json()
+    en_lista = next(p for p in listado if p["id"] == pedido_id)
+    assert en_lista["nombre_cliente"] == "Ana Pérez"
+    assert en_lista["usuario_nombre"] == "Leo"
+    assert "total" not in en_lista
+
+    detalle = client.get(f"/pedidos/{pedido_id}", headers=headers_kds).json()
+    assert detalle["nombre_cliente"] == "Ana Pérez"
+    assert detalle["usuario_nombre"] == "Leo"
+    assert "total" not in detalle
+    assert "precio_cobrado" not in detalle["articulos_pedido"][0]
 
 
 def test_dispositivo_revocado_recibe_401_no_modo_legado_sin_filtro(

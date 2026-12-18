@@ -319,13 +319,15 @@ const handleReconnectClick = async () => {
           <!-- Mesa / Número grande + tiempo -->
           <div class="px-4 py-4 text-center transition-all duration-300"
                :class="[getEstadoHeaderClass(p.estado, p.fecha_creacion)]">
-            <h2 class="font-black tracking-tighter leading-none truncate px-1"
+            <h2 class="font-black tracking-tighter px-1"
                 :class="[
                   // Nombres de cliente son más largos que un número de mesa u orden:
                   // un tamaño fijo para dígitos se desborda con texto (VAL-298).
+                  // Se permiten 2 líneas (sin truncar) para no esconder parte
+                  // del nombre y confundir pedidos de clientes parecidos.
                   (p.mesa || p.nombre_cliente || '').length > 4
-                    ? (densityMode === 'comfy' ? 'text-4xl md:text-5xl' : densityMode === 'normal' ? 'text-3xl md:text-4xl' : 'text-2xl md:text-3xl')
-                    : (densityMode === 'comfy' ? 'text-8xl md:text-9xl' : densityMode === 'normal' ? 'text-6xl md:text-7xl' : 'text-5xl md:text-6xl')
+                    ? 'leading-tight line-clamp-2 break-words ' + (densityMode === 'comfy' ? 'text-4xl md:text-5xl' : densityMode === 'normal' ? 'text-3xl md:text-4xl' : 'text-2xl md:text-3xl')
+                    : 'leading-none truncate ' + (densityMode === 'comfy' ? 'text-8xl md:text-9xl' : densityMode === 'normal' ? 'text-6xl md:text-7xl' : 'text-5xl md:text-6xl')
                 ]">
               {{ p.mesa || p.nombre_cliente || `#${p.numero_display}` }}
             </h2>
