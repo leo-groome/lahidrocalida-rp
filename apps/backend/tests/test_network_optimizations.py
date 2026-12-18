@@ -14,9 +14,12 @@ class TestListPedidos:
         assert r.status_code == 200
         data = r.json()
         assert len(data) == 20
-        # Contrato KDS excluye los datos personales y financieros.
+        # Contrato KDS excluye lo financiero; nombre_cliente y usuario_nombre
+        # sí viajan (VAL-298): cocina los necesita para identificar la
+        # comanda. El eager loading de usuario ya existía para el path
+        # autenticado, por eso incluirlo aquí no agrega queries N+1.
         assert data[0]["articulos_pedido"][0]["platillo"]["nombre"].startswith("P")
-        assert "usuario_nombre" not in data[0]
+        assert data[0]["usuario_nombre"] == "Leo"
         assert "total" not in data[0]
         assert query_counter["n"] <= 6, f"N+1 detectado: {query_counter['n']} queries"
 
