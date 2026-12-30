@@ -251,25 +251,27 @@ def get_propinas_dia(
     return {
         "fecha": target_date.isoformat(),
         "eficiencia_pct": stats["eficiencia_pct"],
-        "total_propinas_registradas": stats["total_propinas"],
+        # total_propinas_registradas omitido: combinado con eficiencia_pct
+        # permitiría calcular el volumen de ventas (spec VAL-288 lo prohíbe en Caja).
         "mesas_sin_propina": [
             {
                 "pedido_id": p.id,
                 "numero_display": p.numero_display,
                 "mesa": p.mesa,
-                "total": float(p.total or 0),
+                # total omitido: dato financiero que no debe exponerse al personal de Caja
                 "metodo_pago": p.metodo_pago,
                 "fecha_pago": p.fecha_pago.isoformat() if p.fecha_pago else None,
             }
             for p in mesas_sin_propina
         ],
+        # ranking por posición ordinal: nombre visible, monto omitido
         "ranking_meseros": [
             {
+                "posicion": idx + 1,
                 "usuario_id": r.usuario_id,
                 "nombre": r.nombre,
-                "total": float(r.total or 0),
             }
-            for r in ranking_query
+            for idx, r in enumerate(ranking_query)
         ],
     }
 

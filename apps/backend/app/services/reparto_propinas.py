@@ -141,7 +141,6 @@ def reparto_del_dia(db: Session, sucursal_id: int, fecha: date) -> RepartoDia:
         .filter(
             Pedido.sucursal_id == sucursal_id,
             Pedido.estado == "pagado",
-            Pedido.propina_registrada_en.isnot(None),
             Pedido.fecha_creacion >= inicio,
             Pedido.fecha_creacion < fin,
         )
@@ -153,6 +152,24 @@ def reparto_del_dia(db: Session, sucursal_id: int, fecha: date) -> RepartoDia:
     pendientes: list[PedidoPendiente] = []
 
     for pedido in pedidos:
+        propina_total_raw = Decimal(pedido.propina_efectivo or 0) + Decimal(
+            pedido.propina_tarjeta or 0
+        )
+        # Propina con monto pero sin timestamp de registro: llegó antes de que
+        # el handler estampara propina_registrada_en (datos previos al fix) o
+        # por inserción directa en DB. Tratar como pendiente, no ignorar.
+        if propina_total_raw > 0 and pedido.propina_registrada_en is None:
+            pendientes.append(
+                PedidoPendiente(
+                    pedido_id=pedido.id,
+                    numero_display=pedido.numero_display,
+                    mesa=pedido.mesa,
+                    total_propina=propina_total_raw,
+                    motivo="propina sin fecha de registro",
+                )
+            )
+            continue
+
         resultado = calcular_reparto(db, pedido)
         if resultado.estado == "ok":
             for b in resultado.beneficiarios:
