@@ -71,6 +71,12 @@ def calcular_reparto(db: Session, pedido: Pedido) -> RepartoResultado:
     propina_total = Decimal(pedido.propina_efectivo or 0) + Decimal(
         pedido.propina_tarjeta or 0
     )
+    if Decimal(pedido.propina_efectivo or 0) < 0 or Decimal(pedido.propina_tarjeta or 0) < 0:
+        return RepartoResultado(
+            estado="pendiente_revision",
+            beneficiarios=[],
+            motivo="propina con valor negativo — requiere revisión manual",
+        )
     if propina_total == 0:
         return RepartoResultado(estado="ok", beneficiarios=[])
 
