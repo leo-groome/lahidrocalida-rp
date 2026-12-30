@@ -116,7 +116,7 @@ class Pedido(Base):
     # Clave de idempotencia generada por el cliente: reintentar el POST no duplica el pedido
     client_request_id = Column(String(36), nullable=True, unique=True, index=True)
     parent_pedido_id = Column(Integer, ForeignKey("pedidos.id"), nullable=True)
-    sucursal_id = Column(Integer, ForeignKey("sucursales.id"))
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
     usuario_id = Column(Integer, ForeignKey("usuarios.id"))
     turno_id = Column(Integer, ForeignKey("turnos.id"), nullable=True)
 
