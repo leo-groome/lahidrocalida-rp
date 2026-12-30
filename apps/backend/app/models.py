@@ -62,7 +62,7 @@ class Usuario(Base):
 
     # Relaciones
     sucursal = relationship("Sucursal", back_populates="usuarios")
-    pedidos = relationship("Pedido", back_populates="usuario")
+    pedidos = relationship("Pedido", back_populates="usuario", foreign_keys="[Pedido.usuario_id]")
     registros_asistencia = relationship("RegistroAsistencia", back_populates="usuario")
     pagos_nomina = relationship("NominaDetalle", back_populates="usuario")
 
@@ -108,6 +108,8 @@ class Pedido(Base):
     metodo_pago = Column(String(20))  # 'efectivo', 'tarjeta', 'transferencia'
     propina_efectivo = Column(DECIMAL(8, 2), default=0)
     propina_tarjeta = Column(DECIMAL(8, 2), default=0)
+    propina_registrada_en = Column(DateTime(timezone=True), nullable=True)
+    propina_registrada_por_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
     tipo_orden = Column(String(20), default="aqui")  # 'aqui', 'llevar', 'uber_eats'
     fecha_creacion = Column(DateTime(timezone=True), default=get_local_datetime)
     fecha_pago = Column(DateTime(timezone=True), nullable=True)
@@ -120,7 +122,7 @@ class Pedido(Base):
 
     # Relaciones
     sucursal = relationship("Sucursal", back_populates="pedidos")
-    usuario = relationship("Usuario", back_populates="pedidos")
+    usuario = relationship("Usuario", back_populates="pedidos", foreign_keys=[usuario_id])
     turno = relationship("Turno", back_populates="pedidos")
     articulos_pedido = relationship("ArticuloPedido", back_populates="pedido")
     parent_pedido = relationship("Pedido", remote_side="[Pedido.id]", backref="cuentas_hijas")
