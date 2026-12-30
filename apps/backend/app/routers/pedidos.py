@@ -1144,13 +1144,71 @@ async def update_pedido(
             accion_autorizada = "cancelar_cuenta"
     else:
         # Mismo estado: actualización de metadatos/propinas.
-        # Si el pedido es terminal (pagado), requiere PIN de administrador
-        # (antes: bloqueado por completo salvo rol administrador).
+        # Si el pedido es terminal (pagado), requiere PIN de administrador —
+        # EXCEPTO registrar una propina donde no había ninguna (VAL-303):
+        # Caja debe poder capturar la propina que llega después del cobro sin
+        # interrumpir con un PIN. La excepción se acota al único caso legítimo
+        # (no alcanza con que propina_registrada_en sea None): la request no
+        # toca metodo_pago, no había monto previo de propina, y el resultado
+        # es una propina positiva. Cualquier otro cambio sobre un pedido
+        # pagado — incluido tocar metodo_pago aprovechando que aún no hay
+        # propina registrada — sigue exigiendo PIN como antes.
         if pedido.estado == EstadoPedido.PAGADO:
-            admin_autorizador = await verificar_pin_admin(
-                db, data.pin_autorizacion, request, current_user
+            propina_previa = Decimal(pedido.propina_efectivo or 0) + Decimal(
+                pedido.propina_tarjeta or 0
             )
-            accion_autorizada = "editar_propina"
+            propina_nueva = Decimal(str(data.propina_efectivo or 0)) + Decimal(
+                str(data.propina_tarjeta or 0)
+            )
+            # Acotado también al turno ABIERTO de la sucursal (hallazgo de
+            # auditoría): sin esto, la excepción sin PIN aplicaba a cualquier
+            # pedido pagado sin propina sin importar qué tan viejo fuera su
+            # turno — permitiendo inyectar una propina en un turno ya cerrado
+            # (días o semanas atrás) sin autorización, corrompiendo un
+            # registro financiero que se consideraba cerrado.
+            #
+            # Lectura SIN lock primero: decide el caso común (¿hace falta PIN
+            # de entrada, sin tocar Turno en absoluto?) sin sostener ninguna
+            # fila bloqueada mientras luego se hace `await verificar_pin_admin`
+            # — sostener un lock a través de un await (I/O de rate-limit)
+            # expone a un deadlock/DoS del event loop si ese I/O se demora
+            # (hallazgo de auditoría). Solo cuando esta lectura sugiere que
+            # NO hace falta PIN se toma el lock, de forma breve y sin ningún
+            # await mientras se sostiene, para confirmar atómicamente contra
+            # un cierre de turno concurrente (TOCTOU, ver commit anterior).
+            # Si esa confirmación revela que el turno se cerró justo ahora
+            # (carrera exacta, caso raro), se cae al mismo patrón de lock
+            # sostenido durante el PIN que ya existe en el resto de este
+            # handler (cancelar/cambio_manual) — deuda preexistente, fuera
+            # de alcance de este PR restructurarla por completo.
+            turno_activo_sin_lock = _get_turno_activo(db, pedido.sucursal_id)
+            candidata_sin_pin = (
+                pedido.propina_registrada_en is None
+                and propina_previa == 0
+                and data.metodo_pago is None
+                and propina_nueva > 0
+                and turno_activo_sin_lock is not None
+                and pedido.turno_id == turno_activo_sin_lock.id
+            )
+            registra_propina_faltante = False
+            if candidata_sin_pin:
+                turno_lock = (
+                    db.query(Turno)
+                    .filter(Turno.id == turno_activo_sin_lock.id)
+                    .with_for_update()
+                    .populate_existing()
+                    .first()
+                )
+                registra_propina_faltante = (
+                    turno_lock is not None
+                    and turno_lock.estado == "abierto"
+                    and pedido.turno_id == turno_lock.id
+                )
+            if not registra_propina_faltante:
+                admin_autorizador = await verificar_pin_admin(
+                    db, data.pin_autorizacion, request, current_user
+                )
+                accion_autorizada = "editar_propina"
         elif pedido.estado in {
             EstadoPedido.CANCELADO,
             EstadoPedido.DIVIDIDO,
@@ -1161,11 +1219,29 @@ async def update_pedido(
                 detail=f"No se pueden modificar pedidos en estado '{pedido.estado}'",
             )
 
-    # Validar propinas (no negativas)
-    if data.propina_efectivo is not None and data.propina_efectivo < 0:
-        raise HTTPException(status_code=400, detail="La propina en efectivo no puede ser negativa")
-    if data.propina_tarjeta is not None and data.propina_tarjeta < 0:
-        raise HTTPException(status_code=400, detail="La propina en tarjeta no puede ser negativa")
+    # Validar propinas (no negativas, dentro del rango de la columna
+    # DECIMAL(8,2): sin este tope, un valor como 99999999999.99 no genera un
+    # 400 limpio sino un overflow numérico sin manejar en el commit — en
+    # Postgres eso es un 500 feo, no un error de validación).
+    LIMITE_PROPINA = Decimal("999999.99")
+    if data.propina_efectivo is not None:
+        if data.propina_efectivo < 0:
+            raise HTTPException(
+                status_code=400, detail="La propina en efectivo no puede ser negativa"
+            )
+        if data.propina_efectivo > LIMITE_PROPINA:
+            raise HTTPException(
+                status_code=400, detail="La propina en efectivo excede el máximo permitido"
+            )
+    if data.propina_tarjeta is not None:
+        if data.propina_tarjeta < 0:
+            raise HTTPException(
+                status_code=400, detail="La propina en tarjeta no puede ser negativa"
+            )
+        if data.propina_tarjeta > LIMITE_PROPINA:
+            raise HTTPException(
+                status_code=400, detail="La propina en tarjeta excede el máximo permitido"
+            )
 
     # Actualizar estado
     pedido.estado = data.estado
@@ -1234,6 +1310,36 @@ async def update_pedido(
         pedido.propina_efectivo = data.propina_efectivo
     if data.propina_tarjeta is not None and not es_uber:
         pedido.propina_tarjeta = data.propina_tarjeta
+
+    # Mantener propina_registrada_en sincronizado con el valor actual.
+    # Se recalcula en cada cambio de propina: si el total sube a > 0, sella
+    # timestamp + autor; si baja a 0, borra el sello para que el pedido quede
+    # fuera del reparto (equivalente a "sin propina registrada").
+    #
+    # Nota de seguridad (auditoría VAL-303): borrar el sello aquí siempre
+    # exigió PIN para llegar (propina_registrada_en ya tenía valor), así que
+    # tras esto el pedido vuelve a calificar para la excepción sin PIN de
+    # arriba — lo cual es intencional: un admin que corrige una propina a 0
+    # la regresa al estado "pendiente de capturar", el mismo bucket que
+    # `mesas_sin_propina`. El riesgo de que otro cajero capture un monto
+    # distinto en esa ventana es idéntico al de cualquier primer registro
+    # (ya aceptado por diseño) — no es un nuevo bypass, es el mismo caso base.
+    # Diferenciar "nunca registrada" de "borrada por un admin" cambiaría la
+    # semántica de ese bucket (dejaría de significar "falta capturar") y es
+    # una decisión de producto, no un fix de seguridad puntual.
+    propina_ef_nueva = pedido.propina_efectivo or 0
+    propina_tj_nueva = pedido.propina_tarjeta or 0
+    hubo_cambio_propina = (
+        (data.propina_efectivo is not None and data.propina_efectivo != old_propina_efectivo)
+        or (data.propina_tarjeta is not None and data.propina_tarjeta != old_propina_tarjeta)
+    ) and not es_uber
+    if hubo_cambio_propina:
+        if (propina_ef_nueva + propina_tj_nueva) > 0:
+            pedido.propina_registrada_en = get_mexico_now()
+            pedido.propina_registrada_por_id = current_user.id
+        else:
+            pedido.propina_registrada_en = None
+            pedido.propina_registrada_por_id = None
 
     if admin_autorizador is not None:
         db.add(
