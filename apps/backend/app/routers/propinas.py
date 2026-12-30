@@ -380,6 +380,12 @@ def get_propinas_reparto(
     """
     if turno_id is not None:
         turno = _resolver_turno(db, turno_id, current_user)
+        # Para cajero (no admin), el reparto por turno vía Caja se acota al
+        # turno EN CURSO — igual que /turno — para no convertir este modo en
+        # una vía de navegar el histórico completo de turnos con un solo PIN.
+        # El admin conserva acceso histórico, igual que en /reporte y /detalle.
+        if current_user.rol != "administrador" and turno.estado != "abierto":
+            raise HTTPException(status_code=404, detail="Turno no encontrado")
         sucursal_id = turno.sucursal_id
         reparto = reparto_del_turno(db, sucursal_id, turno_id)
         entradas = {

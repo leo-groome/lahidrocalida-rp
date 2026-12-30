@@ -10,25 +10,6 @@ en:
 from app.models import Pedido, Turno
 
 
-def _crear_pedido_pagado(db_session, seed):
-    """Helper: crea un pedido en estado PAGADO sin propina previa."""
-    pedido = Pedido(
-        numero_display="TEST-999",
-        total=100,
-        estado="pagado",
-        tipo_orden="aqui",
-        sucursal_id=seed["sucursal"].id,
-        usuario_id=seed["usuario"].id,
-        propina_efectivo=0,
-        propina_tarjeta=0,
-        propina_registrada_en=None,
-    )
-    db_session.add(pedido)
-    db_session.commit()
-    db_session.refresh(pedido)
-    return pedido
-
-
 def _crear_turno(db_session, seed):
     """Helper: crea un turno abierto para el test."""
     turno = Turno(
@@ -41,6 +22,31 @@ def _crear_turno(db_session, seed):
     db_session.commit()
     db_session.refresh(turno)
     return turno
+
+
+def _crear_pedido_pagado(db_session, seed, *, turno_id=None):
+    """Helper: crea un pedido en estado PAGADO sin propina previa, ligado a un
+    turno ABIERTO (requisito de la excepción sin PIN desde la auditoría
+    VAL-303) salvo que se pase turno_id explícito (p. ej. None a propósito
+    para probar el caso sin turno)."""
+    if turno_id is None:
+        turno_id = _crear_turno(db_session, seed).id
+    pedido = Pedido(
+        numero_display="TEST-999",
+        total=100,
+        estado="pagado",
+        tipo_orden="aqui",
+        sucursal_id=seed["sucursal"].id,
+        usuario_id=seed["usuario"].id,
+        turno_id=turno_id,
+        propina_efectivo=0,
+        propina_tarjeta=0,
+        propina_registrada_en=None,
+    )
+    db_session.add(pedido)
+    db_session.commit()
+    db_session.refresh(pedido)
+    return pedido
 
 
 class TestPropinasNegativasSmuggle:
@@ -431,3 +437,86 @@ class TestRaceConditionDosCajeros:
             assert r1.status_code in (400, 403), (
                 f"Primera rechazada con {r1.status_code} (correcto)"
             )
+
+
+class TestPropinaSinTurnoAbierto:
+    """Hallazgo de auditoría: la excepción sin PIN no debe aplicar a un pedido
+    cuyo turno ya está cerrado (o que nunca tuvo turno) — sin esto, se podía
+    inyectar una propina en un registro financiero ya cerrado sin autorización."""
+
+    def test_pedido_con_turno_cerrado_exige_pin_para_registrar_propina(
+        self, como_rol, seed, db_session, admin_pin
+    ):
+        turno = _crear_turno(db_session, seed)
+        turno.estado = "cerrado"
+        db_session.commit()
+
+        pedido = _crear_pedido_pagado(db_session, seed, turno_id=turno.id)
+
+        sin_pin = como_rol("cajero").put(
+            f"/pedidos/{pedido.id}",
+            json={"estado": "pagado", "propina_efectivo": 25.0},
+        )
+        assert sin_pin.status_code in (400, 403), (
+            f"Turno cerrado: debe exigir PIN, got {sin_pin.status_code}"
+        )
+
+        con_pin = como_rol("cajero").put(
+            f"/pedidos/{pedido.id}",
+            json={
+                "estado": "pagado",
+                "propina_efectivo": 25.0,
+                "pin_autorizacion": admin_pin["pin"],
+            },
+        )
+        assert con_pin.status_code == 200
+
+    def test_pedido_sin_turno_exige_pin_para_registrar_propina(
+        self, como_rol, seed, db_session, admin_pin
+    ):
+        pedido = _crear_pedido_pagado(db_session, seed, turno_id=None)
+        # El propio turno_id=None evita el auto-turno del helper: forzarlo aquí.
+        pedido.turno_id = None
+        db_session.commit()
+
+        r = como_rol("cajero").put(
+            f"/pedidos/{pedido.id}",
+            json={"estado": "pagado", "propina_efectivo": 25.0},
+        )
+        assert r.status_code in (400, 403), f"Sin turno: debe exigir PIN, got {r.status_code}"
+
+
+class TestRepartoDetalladoTurnoCerradoCajero:
+    """Hallazgo de auditoría: cajero no debe poder navegar el histórico de
+    turnos cerrados vía /propinas/reparto?turno_id=, ni con PIN — ese modo
+    queda acotado al turno en curso; el admin conserva acceso histórico."""
+
+    def test_cajero_no_ve_reparto_detallado_de_turno_cerrado(
+        self, como_rol, seed, db_session, admin_pin
+    ):
+        from app.auth import create_access_token, get_current_active_user
+        from app.main import app
+
+        turno = _crear_turno(db_session, seed)
+        turno.estado = "cerrado"
+        db_session.commit()
+
+        app.dependency_overrides.pop(get_current_active_user, None)
+        usuario = seed["usuario"]
+        usuario.rol = "cajero"
+        usuario.puede_caja = True
+        db_session.commit()
+        headers = {"Authorization": "Bearer " + create_access_token({"sub": str(usuario.id)})}
+
+        token = (
+            como_rol("cajero")
+            .post("/auth/analytics-access", headers=headers, json={"pin": admin_pin["pin"]})
+            .json()["token"]
+        )
+
+        r = como_rol("cajero").get(
+            "/propinas/reparto",
+            params={"turno_id": turno.id},
+            headers={**headers, "X-Analytics-Token": token},
+        )
+        assert r.status_code == 404

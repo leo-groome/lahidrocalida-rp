@@ -19,6 +19,25 @@ def _crear_pedido_pendiente(db_session, seed):
     return pedido
 
 
+def _con_turno_abierto(db_session, seed, pedido):
+    """La excepción sin PIN para registrar propina exige que el pedido
+    pertenezca al turno ABIERTO de su sucursal (hallazgo de auditoría
+    VAL-303) — los tests que la ejercitan necesitan un turno real."""
+    from app.models import Turno
+
+    turno = Turno(
+        sucursal_id=seed["sucursal"].id,
+        usuario_id=seed["usuario"].id,
+        estado="abierto",
+        total_inicial=0,
+    )
+    db_session.add(turno)
+    db_session.commit()
+    pedido.turno_id = turno.id
+    db_session.commit()
+    return pedido
+
+
 def test_cocina_pasa_pendiente_a_preparando(como_rol, seed, db_session):
     pedido = _crear_pedido_pendiente(db_session, seed)
     r = como_rol("cocina").put(f"/pedidos/{pedido.id}", json={"estado": "preparando"})
@@ -151,6 +170,7 @@ def test_registrar_propina_faltante_no_exige_pin(como_rol, seed, db_session):
     pedido = _crear_pedido_pendiente(db_session, seed)
     pedido.estado = "pagado"
     db_session.commit()
+    _con_turno_abierto(db_session, seed, pedido)
     assert pedido.propina_registrada_en is None
 
     r = como_rol("cajero").put(
@@ -204,6 +224,7 @@ def test_segunda_edicion_de_propina_ya_exige_pin(como_rol, seed, db_session, adm
     pedido = _crear_pedido_pendiente(db_session, seed)
     pedido.estado = "pagado"
     db_session.commit()
+    _con_turno_abierto(db_session, seed, pedido)
 
     primera = como_rol("cajero").put(
         f"/pedidos/{pedido.id}",
