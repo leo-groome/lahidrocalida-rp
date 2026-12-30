@@ -16,7 +16,9 @@ def upgrade():
     )
     op.add_column(
         "pedidos",
-        sa.Column("propina_registrada_por_id", sa.Integer(), sa.ForeignKey("usuarios.id"), nullable=True),
+        sa.Column(
+            "propina_registrada_por_id", sa.Integer(), sa.ForeignKey("usuarios.id"), nullable=True
+        ),
     )
 
     # Backfill: pedidos pagados con propina > 0 se marcan como ya registrados
