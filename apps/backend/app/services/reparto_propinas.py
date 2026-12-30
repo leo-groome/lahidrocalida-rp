@@ -56,7 +56,7 @@ def personas_activas_en(
         if r.requiere_revision:
             return None
 
-    return [r.usuario_id for r in registros]
+    return list(dict.fromkeys(r.usuario_id for r in registros))
 
 
 def calcular_reparto(db: Session, pedido: Pedido) -> RepartoResultado:
