@@ -6,7 +6,7 @@ Calcula qué porción de cada propina le corresponde a cada persona que estaba a
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import or_
@@ -105,20 +105,18 @@ def calcular_reparto(db: Session, pedido: Pedido) -> RepartoResultado:
     usuarios_por_id = {u.id: u for u in usuarios}
 
     n = len(usuario_ids)
-    base = (propina_total / n).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    total_base = base * n
-    sobrante = propina_total - total_base
+    # Dividir en centavos enteros con divmod para nunca distribuir más de lo que hay.
+    # ROUND_HALF_UP puede producir sobrante negativo (ej: $0.05 / 3 → $0.02*3 = $0.06).
+    total_cents = int(propina_total * 100)
+    base_cents, remainder = divmod(total_cents, n)
 
-    # Ordenar por id para asignar sobrante de forma determinista
+    # Ordenar por id para asignar centavo sobrante de forma determinista
     usuario_ids_sorted = sorted(usuario_ids)
     beneficiarios = []
-    for uid in usuario_ids_sorted:
-        monto = base
-        if sobrante > 0:
-            monto += Decimal("0.01")
-            sobrante -= Decimal("0.01")
+    for idx, uid in enumerate(usuario_ids_sorted):
+        cents = base_cents + (1 if idx < remainder else 0)
         u = usuarios_por_id[uid]
-        beneficiarios.append(Beneficiario(usuario_id=uid, nombre=u.nombre, monto=monto))
+        beneficiarios.append(Beneficiario(usuario_id=uid, nombre=u.nombre, monto=Decimal(cents) / 100))
 
     return RepartoResultado(estado="ok", beneficiarios=beneficiarios)
 

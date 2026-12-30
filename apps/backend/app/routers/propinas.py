@@ -276,7 +276,7 @@ def get_propinas_dia(
     }
 
 
-@router.get("/reparto")
+@router.get("/reparto", dependencies=[Depends(verificar_acceso)])
 def get_propinas_reparto(
     fecha: Optional[str] = None,
     db: Session = Depends(get_db),
