@@ -13,7 +13,7 @@ from app.services.reparto_propinas import (
     reparto_del_dia,
     reparto_del_turno,
 )
-from app.utils.timezone import get_mexico_now
+from app.utils.timezone import HORA_CORTE_JORNADA, get_mexico_now
 
 CONTEO = {"denominaciones": [{"denominacion": 100, "cantidad": 5}]}
 
@@ -48,31 +48,35 @@ def _pedido_pagado(
 def test_reparto_del_turno_incluye_pedidos_de_dos_jornadas(db_session, seed):
     sucursal = seed["sucursal"]
     usuario = seed["usuario"]
-    now = get_mexico_now()
+
+    # Ancla al corte real de jornada (HORA_CORTE_JORNADA), no al reloj de
+    # pared: usar get_mexico_now() tal cual para la ventana de asistencia
+    # solo pasaba si la suite corría a menos de ~30 min del corte real
+    # (bug encontrado en auditoría — ver VAL-303).
+    corte = get_mexico_now().replace(hour=HORA_CORTE_JORNADA, minute=0, second=0, microsecond=0)
 
     reg = RegistroAsistencia(
         usuario_id=usuario.id,
-        fecha_entrada=now - timedelta(hours=6),
-        fecha_salida=now + timedelta(hours=6),
+        fecha_entrada=corte - timedelta(hours=6),
+        fecha_salida=corte + timedelta(hours=6),
     )
     db_session.add(reg)
     db_session.commit()
 
     turno_id = 777
-    antes_medianoche = now.replace(hour=23, minute=30, second=0, microsecond=0) - timedelta(days=1)
-    despues_medianoche = now.replace(hour=0, minute=30, second=0, microsecond=0)
+    antes_corte = corte - timedelta(minutes=30)
+    despues_corte = corte + timedelta(minutes=30)
 
-    _pedido_pagado(db_session, seed, turno_id, prop_ef=100, n="T1", fecha_creacion=antes_medianoche)
-    _pedido_pagado(
-        db_session, seed, turno_id, prop_ef=50, n="T2", fecha_creacion=despues_medianoche
-    )
+    _pedido_pagado(db_session, seed, turno_id, prop_ef=100, n="T1", fecha_creacion=antes_corte)
+    _pedido_pagado(db_session, seed, turno_id, prop_ef=50, n="T2", fecha_creacion=despues_corte)
 
     reparto_turno = reparto_del_turno(db_session, sucursal.id, turno_id)
     assert reparto_turno.por_persona.get(usuario.id) == 150
 
-    # reparto_del_dia (jornada natural de "hoy") solo ve el pedido de después
-    # de medianoche — distinto resultado, confirma que turno != jornada.
-    reparto_dia = reparto_del_dia(db_session, sucursal.id, now.date())
+    # reparto_del_dia (jornada natural) parte justo en el corte: el pedido de
+    # antes queda en la jornada anterior, el de después en la de hoy —
+    # distinto resultado, confirma que turno != jornada.
+    reparto_dia = reparto_del_dia(db_session, sucursal.id, corte.date())
     assert reparto_dia.por_persona.get(usuario.id, 0) <= 50
 
 
