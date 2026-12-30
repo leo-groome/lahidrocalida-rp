@@ -1166,7 +1166,20 @@ async def update_pedido(
             # turno — permitiendo inyectar una propina en un turno ya cerrado
             # (días o semanas atrás) sin autorización, corrompiendo un
             # registro financiero que se consideraba cerrado.
-            turno_activo_pedido = _get_turno_activo(db, pedido.sucursal_id)
+            # with_for_update(): sin el lock, un cierre de turno concurrente
+            # (que si bloquea la fila vía _validar_turno_existente(bloquear=True))
+            # podía commitear "cerrado" justo después de que este request leyera
+            # "abierto" pero antes de su propio commit — TOCTOU que dejaba
+            # registrar la propina sin PIN sobre un turno que ya quedó cerrado.
+            # Con el lock, este request espera a que termine el cierre y relee
+            # el estado ya committeado.
+            turno_activo_pedido = (
+                db.query(Turno)
+                .filter(Turno.sucursal_id == pedido.sucursal_id, Turno.estado == "abierto")
+                .with_for_update()
+                .populate_existing()
+                .first()
+            )
             registra_propina_faltante = (
                 pedido.propina_registrada_en is None
                 and propina_previa == 0
