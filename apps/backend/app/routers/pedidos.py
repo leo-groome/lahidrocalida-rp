@@ -1166,28 +1166,44 @@ async def update_pedido(
             # turno — permitiendo inyectar una propina en un turno ya cerrado
             # (días o semanas atrás) sin autorización, corrompiendo un
             # registro financiero que se consideraba cerrado.
-            # with_for_update(): sin el lock, un cierre de turno concurrente
-            # (que si bloquea la fila vía _validar_turno_existente(bloquear=True))
-            # podía commitear "cerrado" justo después de que este request leyera
-            # "abierto" pero antes de su propio commit — TOCTOU que dejaba
-            # registrar la propina sin PIN sobre un turno que ya quedó cerrado.
-            # Con el lock, este request espera a que termine el cierre y relee
-            # el estado ya committeado.
-            turno_activo_pedido = (
-                db.query(Turno)
-                .filter(Turno.sucursal_id == pedido.sucursal_id, Turno.estado == "abierto")
-                .with_for_update()
-                .populate_existing()
-                .first()
-            )
-            registra_propina_faltante = (
+            #
+            # Lectura SIN lock primero: decide el caso común (¿hace falta PIN
+            # de entrada, sin tocar Turno en absoluto?) sin sostener ninguna
+            # fila bloqueada mientras luego se hace `await verificar_pin_admin`
+            # — sostener un lock a través de un await (I/O de rate-limit)
+            # expone a un deadlock/DoS del event loop si ese I/O se demora
+            # (hallazgo de auditoría). Solo cuando esta lectura sugiere que
+            # NO hace falta PIN se toma el lock, de forma breve y sin ningún
+            # await mientras se sostiene, para confirmar atómicamente contra
+            # un cierre de turno concurrente (TOCTOU, ver commit anterior).
+            # Si esa confirmación revela que el turno se cerró justo ahora
+            # (carrera exacta, caso raro), se cae al mismo patrón de lock
+            # sostenido durante el PIN que ya existe en el resto de este
+            # handler (cancelar/cambio_manual) — deuda preexistente, fuera
+            # de alcance de este PR restructurarla por completo.
+            turno_activo_sin_lock = _get_turno_activo(db, pedido.sucursal_id)
+            candidata_sin_pin = (
                 pedido.propina_registrada_en is None
                 and propina_previa == 0
                 and data.metodo_pago is None
                 and propina_nueva > 0
-                and turno_activo_pedido is not None
-                and pedido.turno_id == turno_activo_pedido.id
+                and turno_activo_sin_lock is not None
+                and pedido.turno_id == turno_activo_sin_lock.id
             )
+            registra_propina_faltante = False
+            if candidata_sin_pin:
+                turno_lock = (
+                    db.query(Turno)
+                    .filter(Turno.id == turno_activo_sin_lock.id)
+                    .with_for_update()
+                    .populate_existing()
+                    .first()
+                )
+                registra_propina_faltante = (
+                    turno_lock is not None
+                    and turno_lock.estado == "abierto"
+                    and pedido.turno_id == turno_lock.id
+                )
             if not registra_propina_faltante:
                 admin_autorizador = await verificar_pin_admin(
                     db, data.pin_autorizacion, request, current_user
