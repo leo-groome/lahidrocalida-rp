@@ -12,6 +12,7 @@ import api from '@/api/client'
 import printService from '@/services/printService'
 import { useAdminPin } from '@/composables/useAdminPin'
 import NipKeypad from '@/components/NipKeypad.vue'
+import PropinasTurnoTab from '@/components/caja/PropinasTurnoTab.vue'
 import { formatTime, formatDateTime, getMinutesElapsed } from '@/utils/dateUtils'
 import { 
   Users, 
@@ -55,7 +56,8 @@ import {
   Wallet,
   Trash2,
   ChevronRight,
-  Smartphone
+  Smartphone,
+  HandCoins
 } from 'lucide-vue-next'
 
 
@@ -64,7 +66,7 @@ const auth = useAuthStore()
 const pedidosStore = usePedidosStore()
 
 // Referencias reactivas
-const activeTab = ref<'overview' | 'pendientes' | 'propinas'>('overview')
+const activeTab = ref<'overview' | 'pendientes' | 'propinas' | 'propinas_turno'>('overview')
 const selectedPedido = ref<PedidoResponse | null>(null)
 const processingPayment = ref(false)
 
@@ -2345,6 +2347,18 @@ const cerrarGastoModal = async () => {
             <History class="w-4 h-4" />
             <span>Historial</span>
           </button>
+          <button
+            @click="activeTab = 'propinas_turno'"
+            :class="[
+              'flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm transition-all duration-300',
+              activeTab === 'propinas_turno'
+                ? 'bg-white text-blue-700 shadow-sm ring-1 ring-black/5'
+                : 'text-slate-500 hover:text-slate-700 hover:bg-white/50'
+            ]"
+          >
+            <HandCoins class="w-4 h-4" />
+            <span>Propinas</span>
+          </button>
         </div>
 
         <!-- Quick Stats / Actions -->
@@ -3165,6 +3179,11 @@ const cerrarGastoModal = async () => {
           </div>
 
         </div>
+      </div>
+
+      <!-- Tab Propinas del Turno (VAL-303) -->
+      <div v-else-if="activeTab === 'propinas_turno'">
+        <PropinasTurnoTab :turno-id="turnoActivo?.id ?? null" @refrescar="cargarTurnoActivo" />
       </div>
         </div>
 

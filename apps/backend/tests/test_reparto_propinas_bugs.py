@@ -13,7 +13,6 @@ from app.models import Pedido, RegistroAsistencia
 from app.services.reparto_propinas import calcular_reparto, reparto_del_dia
 from app.utils.timezone import get_mexico_now
 
-
 # ---------------------------------------------------------------------------
 # VAL-300: empleado con dos registros solapados aparece una sola vez
 # ---------------------------------------------------------------------------
