@@ -1144,13 +1144,33 @@ async def update_pedido(
             accion_autorizada = "cancelar_cuenta"
     else:
         # Mismo estado: actualización de metadatos/propinas.
-        # Si el pedido es terminal (pagado), requiere PIN de administrador
-        # (antes: bloqueado por completo salvo rol administrador).
+        # Si el pedido es terminal (pagado), requiere PIN de administrador —
+        # EXCEPTO registrar una propina donde no había ninguna (VAL-303):
+        # Caja debe poder capturar la propina que llega después del cobro sin
+        # interrumpir con un PIN. La excepción se acota al único caso legítimo
+        # (no alcanza con que propina_registrada_en sea None): la request no
+        # toca metodo_pago, no había monto previo de propina, y el resultado
+        # es una propina positiva. Cualquier otro cambio sobre un pedido
+        # pagado — incluido tocar metodo_pago aprovechando que aún no hay
+        # propina registrada — sigue exigiendo PIN como antes.
         if pedido.estado == EstadoPedido.PAGADO:
-            admin_autorizador = await verificar_pin_admin(
-                db, data.pin_autorizacion, request, current_user
+            propina_previa = Decimal(pedido.propina_efectivo or 0) + Decimal(
+                pedido.propina_tarjeta or 0
             )
-            accion_autorizada = "editar_propina"
+            propina_nueva = Decimal(str(data.propina_efectivo or 0)) + Decimal(
+                str(data.propina_tarjeta or 0)
+            )
+            registra_propina_faltante = (
+                pedido.propina_registrada_en is None
+                and propina_previa == 0
+                and data.metodo_pago is None
+                and propina_nueva > 0
+            )
+            if not registra_propina_faltante:
+                admin_autorizador = await verificar_pin_admin(
+                    db, data.pin_autorizacion, request, current_user
+                )
+                accion_autorizada = "editar_propina"
         elif pedido.estado in {
             EstadoPedido.CANCELADO,
             EstadoPedido.DIVIDIDO,
@@ -1161,11 +1181,21 @@ async def update_pedido(
                 detail=f"No se pueden modificar pedidos en estado '{pedido.estado}'",
             )
 
-    # Validar propinas (no negativas)
-    if data.propina_efectivo is not None and data.propina_efectivo < 0:
-        raise HTTPException(status_code=400, detail="La propina en efectivo no puede ser negativa")
-    if data.propina_tarjeta is not None and data.propina_tarjeta < 0:
-        raise HTTPException(status_code=400, detail="La propina en tarjeta no puede ser negativa")
+    # Validar propinas (no negativas, dentro del rango de la columna
+    # DECIMAL(8,2): sin este tope, un valor como 99999999999.99 no genera un
+    # 400 limpio sino un overflow numérico sin manejar en el commit — en
+    # Postgres eso es un 500 feo, no un error de validación).
+    LIMITE_PROPINA = Decimal("999999.99")
+    if data.propina_efectivo is not None:
+        if data.propina_efectivo < 0:
+            raise HTTPException(status_code=400, detail="La propina en efectivo no puede ser negativa")
+        if data.propina_efectivo > LIMITE_PROPINA:
+            raise HTTPException(status_code=400, detail="La propina en efectivo excede el máximo permitido")
+    if data.propina_tarjeta is not None:
+        if data.propina_tarjeta < 0:
+            raise HTTPException(status_code=400, detail="La propina en tarjeta no puede ser negativa")
+        if data.propina_tarjeta > LIMITE_PROPINA:
+            raise HTTPException(status_code=400, detail="La propina en tarjeta excede el máximo permitido")
 
     # Actualizar estado
     pedido.estado = data.estado

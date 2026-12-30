@@ -81,13 +81,19 @@ def test_administrador_con_pin_puede_editar_propina_de_pedido_pagado(
     assert float(r.json()["propina_efectivo"]) == 0.0
 
 
-def test_administrador_sin_pin_no_puede_editar_propina_de_pedido_pagado(
+def test_administrador_sin_pin_no_puede_editar_propina_ya_registrada(
     como_rol, seed, db_session, admin_pin
 ):
     """Sin cajero fijo, ni el propio administrador queda exento: debe
-    reconfirmar con PIN aunque su sesión ya sea de rol administrador."""
+    reconfirmar con PIN aunque su sesión ya sea de rol administrador — pero
+    solo para MODIFICAR una propina que ya tiene timestamp (VAL-303: registrar
+    una que no existía no pide PIN, ver test_registrar_propina_faltante_*)."""
+    from app.utils.timezone import get_mexico_now
+
     pedido = _crear_pedido_pendiente(db_session, seed)
     pedido.estado = "pagado"
+    pedido.propina_tarjeta = 30.0
+    pedido.propina_registrada_en = get_mexico_now()
     db_session.commit()
 
     r = como_rol("administrador").put(
@@ -117,11 +123,15 @@ def test_cajero_con_pin_de_admin_puede_editar_propina_de_pedido_pagado(
     assert float(r.json()["propina_tarjeta"]) == 50.0
 
 
-def test_cajero_con_pin_incorrecto_no_puede_editar_propina_de_pedido_pagado(
+def test_cajero_con_pin_incorrecto_no_puede_editar_propina_ya_registrada(
     como_rol, seed, db_session, admin_pin
 ):
+    from app.utils.timezone import get_mexico_now
+
     pedido = _crear_pedido_pendiente(db_session, seed)
     pedido.estado = "pagado"
+    pedido.propina_tarjeta = 30.0
+    pedido.propina_registrada_en = get_mexico_now()
     db_session.commit()
 
     r = como_rol("cajero").put(
@@ -133,6 +143,90 @@ def test_cajero_con_pin_incorrecto_no_puede_editar_propina_de_pedido_pagado(
         },
     )
     assert r.status_code == 403
+
+
+def test_registrar_propina_faltante_no_exige_pin(como_rol, seed, db_session):
+    """VAL-303: una mesa pagada sin propina registrada puede recibirla desde
+    Caja sin interrumpir con un PIN — el acceso de Caja ya es suficiente."""
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    pedido.estado = "pagado"
+    db_session.commit()
+    assert pedido.propina_registrada_en is None
+
+    r = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}",
+        json={"estado": "pagado", "propina_efectivo": 40.0},
+    )
+    assert r.status_code == 200, r.text
+    assert float(r.json()["propina_efectivo"]) == 40.0
+
+    db_session.refresh(pedido)
+    assert pedido.propina_registrada_en is not None
+
+
+def test_cambiar_metodo_pago_aprovechando_propina_vacia_exige_pin(
+    como_rol, seed, db_session, admin_pin
+):
+    """La excepción sin PIN es solo para registrar una propina faltante — no
+    para colar otros cambios (metodo_pago) aprovechando que aún no hay
+    propina registrada."""
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    pedido.estado = "pagado"
+    pedido.metodo_pago = "efectivo"
+    db_session.commit()
+
+    sin_pin = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}",
+        json={
+            "estado": "pagado",
+            "metodo_pago": "tarjeta",
+            "propina_efectivo": 40.0,
+        },
+    )
+    assert sin_pin.status_code == 400
+
+    con_pin = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}",
+        json={
+            "estado": "pagado",
+            "metodo_pago": "tarjeta",
+            "propina_efectivo": 40.0,
+            "pin_autorizacion": admin_pin["pin"],
+        },
+    )
+    assert con_pin.status_code == 200
+    assert con_pin.json()["metodo_pago"] == "tarjeta"
+
+
+def test_segunda_edicion_de_propina_ya_exige_pin(como_rol, seed, db_session, admin_pin):
+    """Tras registrarse una vez, la propina queda protegida igual que antes:
+    modificarla exige PIN de administrador."""
+    pedido = _crear_pedido_pendiente(db_session, seed)
+    pedido.estado = "pagado"
+    db_session.commit()
+
+    primera = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}",
+        json={"estado": "pagado", "propina_efectivo": 40.0},
+    )
+    assert primera.status_code == 200
+
+    sin_pin = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}",
+        json={"estado": "pagado", "propina_efectivo": 60.0},
+    )
+    assert sin_pin.status_code == 400
+
+    con_pin = como_rol("cajero").put(
+        f"/pedidos/{pedido.id}",
+        json={
+            "estado": "pagado",
+            "propina_efectivo": 60.0,
+            "pin_autorizacion": admin_pin["pin"],
+        },
+    )
+    assert con_pin.status_code == 200
+    assert float(con_pin.json()["propina_efectivo"]) == 60.0
 
 
 def test_cancelar_cuenta_requiere_pin_de_admin(como_rol, seed, db_session, admin_pin):

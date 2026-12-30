@@ -8,11 +8,33 @@ from sqlalchemy.orm import Session
 from app.analytics_access import verificar_acceso
 from app.db.session import get_db
 from app.deps import require_roles
-from app.models import Pedido, Usuario
-from app.services.reparto_propinas import eficiencia_propinas, reparto_del_dia
+from app.models import Pedido, Turno, Usuario
+from app.services.reparto_propinas import (
+    eficiencia_propinas,
+    eficiencia_propinas_turno,
+    personas_activas_ahora,
+    personas_activas_detalle_en,
+    ranking_meseros_turno,
+    reparto_del_dia,
+    reparto_del_turno,
+)
 from app.utils.timezone import MEXICO_TZ, get_mexico_now, jornada_de, rango_jornada
 
 router = APIRouter(prefix="/propinas", tags=["propinas"])
+
+
+def _resolver_turno(db: Session, turno_id: int, current_user: Usuario) -> Turno:
+    """Valida que el turno exista y pertenezca a la sucursal del usuario.
+
+    Nunca confía en un sucursal_id de query/body: el aislamiento siempre
+    sale del turno real y de `current_user.sucursal_id`.
+    """
+    turno = db.query(Turno).filter(Turno.id == turno_id).first()
+    if not turno:
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+    if current_user.rol != "administrador" and turno.sucursal_id != current_user.sucursal_id:
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+    return turno
 
 
 @router.get("/reporte", dependencies=[Depends(verificar_acceso)])
@@ -276,16 +298,137 @@ def get_propinas_dia(
     }
 
 
+@router.get("/turno")
+def get_propinas_turno(
+    turno_id: int,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(require_roles("cajero", "administrador")),
+):
+    """
+    Vista base de Propinas en Caja para un turno — sin PIN.
+    Total de propinas, % de eficiencia, nombres de personas activas (sin horas)
+    y mesas pagadas sin propina registrada. El reparto detallado (montos por
+    persona, horas de entrada y % individual por mesero) vive en /reparto,
+    detrás de PIN de administrador (verificar_acceso).
+    """
+    turno = _resolver_turno(db, turno_id, current_user)
+    # Acotado al turno EN CURSO: sin este candado, cualquier cajero podía
+    # recorrer turno_id históricos (PK secuencial) y reconstruir la venta
+    # aproximada de cada turno pasado de su sucursal sin PIN — el tradeoff
+    # aceptado en VAL-303 es solo para operar el turno activo, no para
+    # raspar el histórico completo (hallazgo de auditoría de seguridad).
+    if turno.estado != "abierto":
+        raise HTTPException(status_code=404, detail="Turno no encontrado")
+    sucursal_id = turno.sucursal_id
+
+    # total_propinas + eficiencia_pct juntos permiten inferir la venta
+    # aproximada del turno (venta ≈ propinas × 100 / %). Decisión consciente
+    # de VAL-303: Caja necesita ambos números para operar en el día a día; se
+    # acepta esa fuga parcial solo en esta vista (relaja a25082a/VAL-288 aquí,
+    # no en /dia ni /reporte, que siguen sin exponer montos).
+    stats = eficiencia_propinas_turno(db, sucursal_id, turno_id)
+
+    mesas_sin_propina = (
+        db.query(Pedido)
+        .filter(
+            Pedido.sucursal_id == sucursal_id,
+            Pedido.estado == "pagado",
+            Pedido.turno_id == turno_id,
+            Pedido.propina_registrada_en.is_(None),
+        )
+        .order_by(Pedido.fecha_pago.desc())
+        .all()
+    )
+
+    usuario_ids_activos = personas_activas_ahora(db, sucursal_id) or []
+    personas = (
+        db.query(Usuario).filter(Usuario.id.in_(usuario_ids_activos)).all()
+        if usuario_ids_activos
+        else []
+    )
+
+    return {
+        "turno_id": turno_id,
+        "total_propinas": stats["total_propinas"],
+        "eficiencia_pct": stats["eficiencia_pct"],
+        "personas_activas": [{"usuario_id": u.id, "nombre": u.nombre} for u in personas],
+        "mesas_sin_propina": [
+            {
+                "pedido_id": p.id,
+                "numero_display": p.numero_display,
+                "mesa": p.mesa,
+                "metodo_pago": p.metodo_pago,
+                "fecha_pago": p.fecha_pago.isoformat() if p.fecha_pago else None,
+            }
+            for p in mesas_sin_propina
+        ],
+    }
+
+
 @router.get("/reparto", dependencies=[Depends(verificar_acceso)])
 def get_propinas_reparto(
     fecha: Optional[str] = None,
+    turno_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: Usuario = Depends(require_roles("administrador")),
+    current_user: Usuario = Depends(require_roles("cajero", "administrador")),
 ):
     """
-    Desglose de reparto de propinas por asistencia — solo Admin.
-    Muestra qué porción de cada propina le tocó a cada persona activa.
+    Desglose de reparto de propinas por asistencia — requiere PIN de admin
+    (verificar_acceso). Muestra qué porción de cada propina le tocó a cada
+    persona activa. Con `turno_id` añade horas de entrada y el ranking
+    individual de % de propina por mesero sobre sus propias ventas.
     """
+    if turno_id is not None:
+        turno = _resolver_turno(db, turno_id, current_user)
+        sucursal_id = turno.sucursal_id
+        reparto = reparto_del_turno(db, sucursal_id, turno_id)
+        entradas = {
+            p.usuario_id: p.fecha_entrada
+            for p in personas_activas_detalle_en(db, sucursal_id, get_mexico_now())
+        }
+        ranking = ranking_meseros_turno(db, sucursal_id, turno_id)
+
+        return {
+            "turno_id": turno_id,
+            "por_persona": [
+                {
+                    "usuario_id": uid,
+                    "nombre": reparto.nombres[uid],
+                    "total_asignado": float(reparto.por_persona[uid]),
+                    "fecha_entrada": entradas[uid].isoformat() if uid in entradas else None,
+                }
+                for uid in sorted(reparto.por_persona.keys())
+            ],
+            # Solo pct: ventas_atendidas/propinas_atendidas son montos absolutos
+            # de venta que VAL-288 no quiere exponer a Caja, ni siquiera detrás
+            # del PIN de analíticas (hallazgo de auditoría de seguridad).
+            "ranking_individual": [
+                {
+                    "usuario_id": r.usuario_id,
+                    "nombre": r.nombre,
+                    "pct": r.pct,
+                }
+                for r in ranking
+            ],
+            "pendientes_revision": [
+                {
+                    "pedido_id": p.pedido_id,
+                    "numero_display": p.numero_display,
+                    "mesa": p.mesa,
+                    "total_propina": float(p.total_propina),
+                    "motivo": p.motivo,
+                }
+                for p in reparto.pendientes
+            ],
+        }
+
+    # Modo histórico por fecha (sin turno_id): preexistente a VAL-303 y
+    # admin-only — al abrir el rol del endpoint a cajero para el modo por
+    # turno no se debe ampliar también el acceso a este modo histórico
+    # (hallazgo de auditoría de seguridad: scope-creep no intencional).
+    if current_user.rol != "administrador":
+        raise HTTPException(status_code=403, detail="Solo administrador")
+
     if fecha:
         try:
             target_date = datetime.strptime(fecha, "%Y-%m-%d").date()
