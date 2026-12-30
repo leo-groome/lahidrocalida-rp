@@ -1235,6 +1235,13 @@ async def update_pedido(
     if data.propina_tarjeta is not None and not es_uber:
         pedido.propina_tarjeta = data.propina_tarjeta
 
+    # Registrar timestamp y autor cuando se establece una propina > 0
+    propina_ef = pedido.propina_efectivo or 0
+    propina_tj = pedido.propina_tarjeta or 0
+    if (propina_ef + propina_tj) > 0 and pedido.propina_registrada_en is None:
+        pedido.propina_registrada_en = get_mexico_now()
+        pedido.propina_registrada_por_id = current_user.id
+
     if admin_autorizador is not None:
         db.add(
             AutorizacionPin(

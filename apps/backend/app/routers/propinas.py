@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta
-from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -191,7 +190,7 @@ def get_detalle_propinas(
     return {"fecha": target_date.isoformat(), "total_pedidos": len(rows), "detalle": detalle}
 
 
-@router.get("/dia")
+@router.get("/dia", dependencies=[Depends(verificar_acceso)])
 def get_propinas_dia(
     fecha: Optional[str] = None,
     db: Session = Depends(get_db),
