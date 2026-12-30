@@ -30,19 +30,26 @@ class RepartoResultado:
     motivo: Optional[str] = None
 
 
+ROLES_ELEGIBLES_PROPINA = {"mesero", "cocina"}
+
+
 def personas_activas_en(
     db: Session, sucursal_id: int, instante: datetime
 ) -> Optional[list[int]]:
-    """IDs de usuarios con registro de asistencia abierto en `instante`.
+    """IDs de meseros/cocina con registro de asistencia abierto en `instante`.
 
-    Devuelve None si algún registro involucrado tiene `requiere_revision=True`
-    (el plan dice: no confiar en ese horario, marcar todo como pendiente).
+    Solo roles elegibles para el pool de propinas (mesero, cocina). Cajeros y
+    administradores quedan excluidos aunque estén presentes — si solo hay
+    cajeros activos el pedido va a pendiente_revision.
+
+    Devuelve None si algún registro involucrado tiene `requiere_revision=True`.
     """
     registros = (
         db.query(RegistroAsistencia)
         .join(Usuario, Usuario.id == RegistroAsistencia.usuario_id)
         .filter(
             Usuario.sucursal_id == sucursal_id,
+            Usuario.rol.in_(ROLES_ELEGIBLES_PROPINA),
             RegistroAsistencia.fecha_entrada <= instante,
             or_(
                 RegistroAsistencia.fecha_salida.is_(None),
