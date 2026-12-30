@@ -1235,12 +1235,23 @@ async def update_pedido(
     if data.propina_tarjeta is not None and not es_uber:
         pedido.propina_tarjeta = data.propina_tarjeta
 
-    # Registrar timestamp y autor cuando se establece una propina > 0
-    propina_ef = pedido.propina_efectivo or 0
-    propina_tj = pedido.propina_tarjeta or 0
-    if (propina_ef + propina_tj) > 0 and pedido.propina_registrada_en is None:
-        pedido.propina_registrada_en = get_mexico_now()
-        pedido.propina_registrada_por_id = current_user.id
+    # Mantener propina_registrada_en sincronizado con el valor actual.
+    # Se recalcula en cada cambio de propina: si el total sube a > 0, sella
+    # timestamp + autor; si baja a 0, borra el sello para que el pedido quede
+    # fuera del reparto (equivalente a "sin propina registrada").
+    propina_ef_nueva = pedido.propina_efectivo or 0
+    propina_tj_nueva = pedido.propina_tarjeta or 0
+    hubo_cambio_propina = (
+        (data.propina_efectivo is not None and data.propina_efectivo != old_propina_efectivo)
+        or (data.propina_tarjeta is not None and data.propina_tarjeta != old_propina_tarjeta)
+    ) and not es_uber
+    if hubo_cambio_propina:
+        if (propina_ef_nueva + propina_tj_nueva) > 0:
+            pedido.propina_registrada_en = get_mexico_now()
+            pedido.propina_registrada_por_id = current_user.id
+        else:
+            pedido.propina_registrada_en = None
+            pedido.propina_registrada_por_id = None
 
     if admin_autorizador is not None:
         db.add(

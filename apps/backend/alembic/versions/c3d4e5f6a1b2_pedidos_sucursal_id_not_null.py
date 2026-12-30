@@ -12,24 +12,24 @@ depends_on = None
 def upgrade():
     conn = op.get_bind()
 
-    # Backfill en cascada desde relaciones autoritativas (preserva tenant isolation).
-    # 1) Desde el turno asociado al pedido
+    # Backfill solo desde el turno — registro histórico inmutable que preserva
+    # tenant isolation. No usar usuarios.sucursal_id porque un empleado puede
+    # haber cambiado de sucursal después de tomar la orden.
     conn.execute(text(
         "UPDATE pedidos p SET sucursal_id = t.sucursal_id "
         "FROM turnos t WHERE p.turno_id = t.id AND p.sucursal_id IS NULL"
     ))
-    # 2) Desde el mesero que tomó la orden
-    conn.execute(text(
-        "UPDATE pedidos p SET sucursal_id = u.sucursal_id "
-        "FROM usuarios u "
-        "WHERE p.usuario_id = u.id AND p.sucursal_id IS NULL AND u.sucursal_id IS NOT NULL"
-    ))
-    # 3) Si quedan NULLs, abortar — no asumir sucursal 1
-    remaining = conn.execute(text("SELECT COUNT(*) FROM pedidos WHERE sucursal_id IS NULL")).scalar()
-    if remaining:
+
+    # Si quedan NULLs, abortar y listar los IDs para revisión manual.
+    # No asumir sucursal por defecto — asignar mal es un bug de tenant isolation.
+    rows = conn.execute(text(
+        "SELECT id FROM pedidos WHERE sucursal_id IS NULL ORDER BY id"
+    )).fetchall()
+    if rows:
+        ids = ", ".join(str(r[0]) for r in rows)
         raise Exception(
-            f"Migración abortada: {remaining} pedidos sin sucursal_id tras backfill. "
-            "Revisar manualmente antes de aplicar NOT NULL."
+            f"Migración abortada: {len(rows)} pedidos sin sucursal_id tras backfill "
+            f"(ids: {ids}). Asignar manualmente antes de aplicar NOT NULL."
         )
 
     op.alter_column("pedidos", "sucursal_id", nullable=False)
