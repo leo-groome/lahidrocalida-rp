@@ -96,3 +96,13 @@ def test_categorias_separadas_de_compras(client, db_session, seed):
     assert client.delete(f"/inventario/categorias/{ajena.id}").status_code == 404
     response = client.post("/inventario/articulos", json={**item, "categoria_id": ajena.id})
     assert response.status_code == 422
+
+
+def test_nombre_de_articulo_no_se_duplica(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Verdura"}).json()
+    item = {"nombre": "Cebolla", "categoria_id": categoria["id"], "unidad": "kg"}
+    assert client.post("/inventario/articulos", json=item).status_code == 201
+    repetido = client.post("/inventario/articulos", json={**item, "nombre": "CEBOLLA"})
+    assert repetido.status_code == 409

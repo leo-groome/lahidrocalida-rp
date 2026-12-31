@@ -137,6 +137,9 @@ se mezclan con `categorias_articulo` de compras. `inventario_articulos.articulo_
 para conectar con compras; hoy un gasto no mueve el inventario. Carga inicial:
 `apps/backend/scripts/carga_inventario.sql` (solo primera carga; si se renombra un artículo y se
 repite, se vuelve a crear).
+**Reversión** (migración `b8c9d0e1f2a3`): una imagen anterior no arranca contra la base migrada.
+O se baja la migración con la imagen nueva (`alembic downgrade c3d4e5f6a1b2`, **borra los conteos**),
+o se revierte el código conservando el archivo de migración (preferido, no pierde datos).
 
 **Lo que no existe:** stock ni movimientos de inventario, relación platillo→insumo (BOM), campos
 fiscales (`subtotal`/`iva`/`rfc`), bitácora de eventos de pedido, tabla de aprobaciones.

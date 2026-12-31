@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.types import DECIMAL
@@ -640,10 +642,10 @@ class InventarioCategoria(Base):
 
     __tablename__ = "inventario_categorias"
     __table_args__ = (
-        UniqueConstraint("sucursal_id", "nombre", name="uq_inventario_categoria_nombre"),
+        UniqueConstraint("id", "sucursal_id", name="uq_inventario_categoria_sucursal"),
     )
     id = Column(Integer, primary_key=True)
-    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False, index=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
     nombre = Column(String(80), nullable=False)
 
 
@@ -653,6 +655,11 @@ class InventarioArticulo(Base):
     __tablename__ = "inventario_articulos"
     __table_args__ = (
         UniqueConstraint("sucursal_id", "articulo_id", name="uq_inventario_articulo_sucursal"),
+        ForeignKeyConstraint(
+            ["categoria_id", "sucursal_id"],
+            ["inventario_categorias.id", "inventario_categorias.sucursal_id"],
+            name="fk_inventario_articulo_categoria",
+        ),
         CheckConstraint("minimo IS NULL OR minimo >= 0", name="ck_inventario_minimo"),
         CheckConstraint("objetivo IS NULL OR objetivo >= 0", name="ck_inventario_objetivo"),
     )
@@ -661,12 +668,19 @@ class InventarioArticulo(Base):
     articulo_id = Column(Integer, ForeignKey("articulos.id"), nullable=True)
     nombre = Column(String(150), nullable=False)
     alias = Column(String(150))
-    categoria_id = Column(Integer, ForeignKey("inventario_categorias.id"), nullable=False)
+    categoria_id = Column(Integer, nullable=False)
     unidad = Column(String(20), nullable=False)
     minimo = Column(Numeric(12, 3))
     objetivo = Column(Numeric(12, 3))
     proveedor_id = Column(Integer, ForeignKey("proveedores.id"))
     activo = Column(Boolean, nullable=False, default=True, server_default="true")
+
+
+for _modelo, _indice in (
+    (InventarioCategoria, "uq_inventario_categoria_nombre"),
+    (InventarioArticulo, "uq_inventario_articulo_nombre"),
+):
+    Index(_indice, _modelo.sucursal_id, func.lower(_modelo.nombre), unique=True)
 
 
 class InventarioConteo(Base):

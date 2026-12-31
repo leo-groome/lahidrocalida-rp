@@ -1,5 +1,5 @@
 -- Carga inicial de inventario (VAL-306). Repetible: no duplica ni sobrescribe lo ya capturado.
--- Requiere la migración a7b8c9d0e1f2. Uso: psql -v sucursal_id=1 -f carga_inventario.sql
+-- Requiere la migración b8c9d0e1f2a3. Uso: psql -v sucursal_id=1 -f carga_inventario.sql
 \set ON_ERROR_STOP on
 BEGIN;
 

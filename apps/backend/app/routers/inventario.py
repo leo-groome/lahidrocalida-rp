@@ -66,6 +66,9 @@ class Lectura(BaseModel):
         return self
 
 
+DUPLICADO = "Ya existe un artículo con ese nombre o vinculado a ese artículo de compras"
+
+
 def sucursal(user):
     if not user.sucursal_id:
         raise HTTPException(403, "Usuario sin sucursal")
@@ -176,7 +179,11 @@ def borrar_categoria(
     if db.query(InventarioArticulo.id).filter_by(categoria_id=c.id).first():
         raise HTTPException(409, "La categoría tiene artículos; muévelos primero")
     db.delete(c)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "La categoría tiene artículos; muévelos primero") from None
 
 
 @router.get("/articulos")
@@ -202,7 +209,7 @@ def crear_articulo(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Artículo de compras ya vinculado") from None
+        raise HTTPException(409, DUPLICADO) from None
     db.refresh(a)
     return registro(a)
 
@@ -227,7 +234,7 @@ def editar_articulo(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Artículo de compras ya vinculado") from None
+        raise HTTPException(409, DUPLICADO) from None
     return registro(a)
 
 

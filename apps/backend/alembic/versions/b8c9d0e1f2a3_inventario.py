@@ -1,10 +1,10 @@
-"""Inventario: configuración y lecturas de conteo."""
+"""Inventario: categorías propias, artículos, conteos y lecturas."""
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "f0a1b2c3d4e5"
+revision = "b8c9d0e1f2a3"
 down_revision = "c3d4e5f6a1b2"
 branch_labels = None
 depends_on = None
@@ -12,25 +12,47 @@ depends_on = None
 
 def upgrade():
     op.create_table(
+        "inventario_categorias",
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("sucursal_id", sa.Integer, sa.ForeignKey("sucursales.id"), nullable=False),
+        sa.Column("nombre", sa.String(80), nullable=False),
+        sa.UniqueConstraint("id", "sucursal_id", name="uq_inventario_categoria_sucursal"),
+    )
+    op.create_index(
+        "uq_inventario_categoria_nombre",
+        "inventario_categorias",
+        ["sucursal_id", sa.text("lower(nombre)")],
+        unique=True,
+    )
+    op.create_table(
         "inventario_articulos",
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("sucursal_id", sa.Integer, sa.ForeignKey("sucursales.id"), nullable=False),
         sa.Column("articulo_id", sa.Integer, sa.ForeignKey("articulos.id")),
         sa.Column("nombre", sa.String(150), nullable=False),
         sa.Column("alias", sa.String(150)),
-        sa.Column(
-            "categoria_id", sa.Integer, sa.ForeignKey("categorias_articulo.id"), nullable=False
-        ),
+        sa.Column("categoria_id", sa.Integer, nullable=False),
         sa.Column("unidad", sa.String(20), nullable=False),
         sa.Column("minimo", sa.Numeric(12, 3)),
         sa.Column("objetivo", sa.Numeric(12, 3)),
         sa.Column("proveedor_id", sa.Integer, sa.ForeignKey("proveedores.id")),
         sa.Column("activo", sa.Boolean, nullable=False, server_default=sa.true()),
         sa.UniqueConstraint("sucursal_id", "articulo_id", name="uq_inventario_articulo_sucursal"),
+        sa.ForeignKeyConstraint(
+            ["categoria_id", "sucursal_id"],
+            ["inventario_categorias.id", "inventario_categorias.sucursal_id"],
+            name="fk_inventario_articulo_categoria",
+        ),
         sa.CheckConstraint("minimo IS NULL OR minimo >= 0", name="ck_inventario_minimo"),
         sa.CheckConstraint("objetivo IS NULL OR objetivo >= 0", name="ck_inventario_objetivo"),
     )
     op.create_index("ix_inventario_articulos_sucursal_id", "inventario_articulos", ["sucursal_id"])
+    op.create_index(
+        "uq_inventario_articulo_nombre",
+        "inventario_articulos",
+        ["sucursal_id", sa.text("lower(nombre)")],
+        unique=True,
+    )
     op.create_table(
         "inventario_conteos",
         sa.Column("id", sa.Integer, primary_key=True),
@@ -73,3 +95,4 @@ def downgrade():
     op.drop_table("inventario_lecturas")
     op.drop_table("inventario_conteos")
     op.drop_table("inventario_articulos")
+    op.drop_table("inventario_categorias")
