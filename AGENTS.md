@@ -4,10 +4,9 @@
 >
 > **Entregas:** sigue el [workflow de desarrollo y auditoría](docs/entrega/CONTEXT.md) desde Linear hasta el PR revisado.
 >
-> **Contexto primero:** lee [docs/ESTADO_ACTUAL.md](docs/ESTADO_ACTUAL.md) para saber cómo funciona
-> el sistema hoy, [docs/PLAN_V2.md](docs/PLAN_V2.md) para lo que se está construyendo, y
-> [docs/SPRINTS.md](docs/SPRINTS.md) como registro histórico. Linear es el tablero operativo para elegir trabajo. Este
-> archivo cubre solo convenciones y comandos.
+> **Contexto primero:** consulta Linear para alcance y estado, y verifica el comportamiento vigente
+> contra código y pruebas. [ESTADO_ACTUAL.md](docs/ESTADO_ACTUAL.md) orienta sobre el sistema.
+> [PLAN_V2.md](docs/PLAN_V2.md) y [SPRINTS.md](docs/SPRINTS.md) conservan contexto histórico.
 
 ## 🚀 Build, Lint & Test Commands
 

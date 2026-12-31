@@ -1,6 +1,6 @@
 # Verificar en desarrollo
 
-**Entrada.** Diff actual, criterios del ticket y [comandos vigentes](../../../AGENTS.md). Para levantar dev, consulta el [README](../../../README.md) y [Docker Compose](../../../docker-compose.yml).
+**Entrada.** Diff actual, criterios del ticket y [comandos vigentes](../../../AGENTS.md). Para levantar dev, consulta el [arranque y datos para navegador](../../../README.md#datos-para-pruebas-en-navegador) y [Docker Compose](../../../docker-compose.yml).
 
 **Trabajo.**
 

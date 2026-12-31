@@ -9,7 +9,7 @@ En producción: https://lahidrocalida.vercel.app
 
 - **[docs/ESTADO_ACTUAL.md](docs/ESTADO_ACTUAL.md)** — cómo funciona el sistema hoy: arquitectura,
   modelo de datos, endpoints, roles, flujo operativo y deuda técnica conocida.
-- **[docs/PLAN_V2.md](docs/PLAN_V2.md)** — el plan de la siguiente versión: inventario,
+- **[docs/PLAN_V2.md](docs/PLAN_V2.md)** — plan histórico de la v2: inventario,
   aprobaciones con PIN de admin, métricas de cocina y propinas, IVA, sesiones por jornada.
 - **[docs/SPRINTS.md](docs/SPRINTS.md)** — historial de sprints y decisiones. Linear es el tablero operativo.
 - **[docs/LINEA_BASE.md](docs/LINEA_BASE.md)** — estado verificado y límites de la revisión.
@@ -42,6 +42,52 @@ cp .env.example .env          # editar VITE_API_URL
 pnpm install
 pnpm dev                      # http://localhost:5173
 ```
+
+### Datos para pruebas en navegador
+
+En un checkout de desarrollo con una base local vacía, inicia Compose desde la raíz
+después de preparar `apps/backend/.env` con un secreto local. Para esta variante
+usa `VITE_API_URL=http://localhost:8001` al iniciar el frontend.
+
+```bash
+docker compose up -d --build --wait backend
+docker compose exec -T backend python - <<'PYTHON'
+from app.auth import get_password_hash
+from app.db.session import SessionLocal, engine
+from app.models import Platillo, Sucursal, Usuario
+
+if (engine.url.host, engine.url.database) != ("db", "hidrocalida"):
+    raise SystemExit("La semilla requiere la base local de Docker Compose.")
+
+with SessionLocal.begin() as db:
+    if any(db.query(model.id).first() for model in (Sucursal, Usuario, Platillo)):
+        raise SystemExit("Usa una base local vacía o conserva tus datos de prueba actuales.")
+
+    sucursal = Sucursal(nombre="Sucursal Demo")
+    db.add(sucursal)
+    users = [
+        Usuario(nombre="admin@demo.test", rol="administrador", sucursal=sucursal,
+                pin=get_password_hash("Demo-local-1111")),
+        Usuario(nombre="Mesero Demo", rol="mesero", sucursal=sucursal,
+                pin=get_password_hash("1111"), puede_meseros=True),
+        Usuario(nombre="Cocina Demo", rol="cocina", sucursal=sucursal,
+                pin=get_password_hash("1111"), puede_cocina=True),
+        Usuario(nombre="Caja Demo", rol="cajero", sucursal=sucursal,
+                pin=get_password_hash("1111"), puede_caja=True),
+    ]
+    db.add_all(users)
+    db.add(Platillo(nombre="Tostada Demo", precio=30, categoria="Antojitos"))
+    db.flush()
+    for user in users:
+        print(f"{user.rol}: {user.id} · {user.nombre}")
+PYTHON
+```
+
+En `/login`, selecciona Mesero Demo, Cocina Demo o Caja Demo y usa el PIN
+`1111`. En `/admin-login`, usa `admin@demo.test` y `Demo-local-1111`.
+Registra la entrada del personal o abre un turno de Caja desde la interfaz cuando
+el escenario lo requiera. Puedes crear un pedido de prueba en la mesa 11 con
+Tostada Demo. Estas credenciales son sintéticas y exclusivas del entorno local.
 
 ### Servicio de impresión (opcional, solo Windows)
 
@@ -79,14 +125,6 @@ cd apps/backend && uv run pytest
 El frontend usa Vitest: `pnpm --filter frontend test`. El typecheck se ejecuta por separado con `pnpm --filter frontend exec vue-tsc -b`.
 
 ## Referencia rápida
-
-**Usuarios de desarrollo** (PIN `1111`):
-
-| ID | Rol | Ruta |
-|---|---|---|
-| 3 | administrador | `/admin-login` |
-| 6 | cocina | `/login` |
-| 7 | mesero | `/login` |
 
 **Numeración de mesas:** piso 1 → 11-15 · piso 2 → 21-25 · piso 3 → 31-35
 
