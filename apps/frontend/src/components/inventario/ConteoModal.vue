@@ -1,10 +1,10 @@
 <template>
   <div
-    class="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+    class="fixed inset-0 z-[150] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
     @click.self="$emit('cerrar')"
   >
     <div
-      class="w-full max-w-md bg-white sm:rounded-2xl shadow-2xl border border-slate-100 flex flex-col max-h-[100dvh] sm:max-h-[90vh] overflow-hidden"
+      class="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-100 flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden"
       role="dialog"
       aria-modal="true"
       :aria-label="`Conteo de ${articulo.nombre}`"
@@ -29,7 +29,7 @@
         <!-- Cuánto debe haber -->
         <div class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
           <span class="text-xs font-black uppercase tracking-wider text-slate-500">Debe haber</span>
-          <span class="text-sm font-bold text-slate-800 text-right">
+          <span class="text-sm font-bold text-slate-800 text-right tabular-nums">
             <template v-if="articulo.minimo">Mínimo {{ articulo.minimo }} {{ articulo.unidad }}</template>
             <template v-else-if="articulo.objetivo">Objetivo {{ articulo.objetivo }} {{ articulo.unidad }}</template>
             <template v-else>Sin definir</template>
@@ -37,7 +37,7 @@
         </div>
 
         <!-- Lectura anterior, solo como contexto -->
-        <p v-if="articulo.lectura_anterior" class="text-xs text-slate-400 text-center">
+        <p v-if="articulo.lectura_anterior" class="text-xs text-slate-400 text-center tabular-nums">
           Conteo anterior: {{ articulo.lectura_anterior.cantidad ?? articulo.lectura_anterior.estado }}
           {{ articulo.lectura_anterior.cantidad !== null ? articulo.lectura_anterior.unidad : '' }}
           · {{ fecha(articulo.lectura_anterior.fecha) }}
@@ -58,7 +58,17 @@
         <!-- Captura -->
         <template v-else>
           <div class="bg-white border border-slate-200 rounded-xl p-4">
-            <p class="text-xs font-black uppercase tracking-wider text-slate-500 mb-2">Cuántos hay</p>
+            <div class="flex items-center justify-between mb-2">
+              <p class="text-xs font-black uppercase tracking-wider text-slate-500">Cuántos hay</p>
+              <button
+                v-if="cantidad"
+                type="button"
+                class="text-xs font-bold text-slate-400 hover:text-slate-600"
+                @click="limpiar"
+              >
+                Limpiar
+              </button>
+            </div>
             <div class="flex items-center gap-2 mb-3">
               <div class="flex-1 h-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-end px-4 text-2xl font-black tabular-nums text-slate-800">
                 {{ cantidad || '0' }}
@@ -94,7 +104,10 @@
                 :key="e"
                 type="button"
                 class="min-h-[3rem] rounded-xl border font-bold text-sm capitalize transition-all active:scale-[0.96] disabled:opacity-40 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
-                :class="estiloEstado[e]"
+                :class="[
+                  estiloEstado[e],
+                  articulo.lectura?.estado === e ? 'ring-2 ring-offset-1 ring-slate-400' : '',
+                ]"
                 :disabled="busy"
                 @click="$emit('guardar-estado', e)"
               >
@@ -109,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ESTADOS, type Item } from './types'
 
 const props = defineProps<{
@@ -131,7 +144,10 @@ const estiloEstado: Record<string, string> = {
   urgente: 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100',
 }
 
-const cantidad = ref('')
+// Precarga la cantidad capturada en el conteo actual si existe; el primer dígito
+// reemplaza el valor precargado para permitir corrección rápida sin borrar dígito a dígito.
+const cantidad = ref(props.articulo.lectura?.cantidad ?? '')
+const editado = ref(false)
 
 const cantidadValida = computed(() => {
   if (cantidad.value === '' || cantidad.value === '.') return false
@@ -139,13 +155,25 @@ const cantidadValida = computed(() => {
 })
 
 function agregarDigito(d: string) {
+  if (!editado.value && props.articulo.lectura?.cantidad) {
+    cantidad.value = d === '.' ? '0.' : d
+    editado.value = true
+    return
+  }
+  editado.value = true
   if (d === '.' && cantidad.value.includes('.')) return
   if (cantidad.value.replace('.', '').length >= 9) return
   cantidad.value += d
 }
 
 function borrar() {
+  editado.value = true
   cantidad.value = cantidad.value.slice(0, -1)
+}
+
+function limpiar() {
+  editado.value = true
+  cantidad.value = ''
 }
 
 const teclas = [
@@ -164,9 +192,34 @@ const teclas = [
 ]
 
 function guardarCantidad() {
-  if (!cantidadValida.value) return
+  if (!cantidadValida.value || props.busy) return
   emit('guardar-cantidad', cantidad.value)
 }
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    emit('cerrar')
+    return
+  }
+  if (props.soloLectura) return
+  if (e.key >= '0' && e.key <= '9') {
+    e.preventDefault()
+    agregarDigito(e.key)
+  } else if (e.key === '.') {
+    e.preventDefault()
+    agregarDigito('.')
+  } else if (e.key === 'Backspace' || e.key === 'Delete') {
+    e.preventDefault()
+    borrar()
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    guardarCantidad()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
 function fecha(s: string) {
   return new Date(s).toLocaleString('es-MX')

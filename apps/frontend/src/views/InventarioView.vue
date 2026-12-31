@@ -1,22 +1,31 @@
 <template>
   <main class="h-dvh bg-slate-50 flex flex-col overflow-hidden">
-    <!-- Barra superior mínima: solo navegación. Pendientes/cerrar conteo se movieron
-         abajo (feedback del dueño: la barra de arriba se sentía sobrecargada). -->
-    <div class="shrink-0 flex items-center gap-2 px-3 py-2 bg-white border-b border-slate-200">
+    <!-- Barra superior unificada: sin header de título "Inventario".
+         Durante carga o error mantiene el botón volver accesible. -->
+    <CategoriaSlider
+      v-if="detalle"
+      v-model:busqueda="busqueda"
+      :categorias="categorias"
+      :resumen="resumenPorCategoria"
+      :activa="categoriaActual"
+      :volver-to="volverTo"
+      @seleccionar="seleccionarCategoria"
+    />
+    <div v-else class="shrink-0 flex items-center gap-2 px-2.5 py-2 bg-[#00126D] h-[3.75rem]">
       <router-link
-        :to="{ name: auth.role === 'administrador' ? 'admin-hub' : 'personal-hub' }"
+        :to="volverTo"
         aria-label="Volver"
-        class="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200"
+        class="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
       >
         <ArrowLeft class="h-5 w-5" />
       </router-link>
-      <span class="text-sm font-bold text-slate-500">Inventario</span>
+      <span class="text-sm font-bold text-blue-100">Cargando inventario…</span>
     </div>
 
     <p v-if="error" role="alert" class="shrink-0 mx-3 mt-2 rounded-xl bg-red-100 p-2.5 text-sm text-red-800">{{ error }}</p>
 
-    <div v-if="cargando" class="flex-1 p-4 space-y-3">
-      <div v-for="n in 8" :key="n" class="h-16 rounded-2xl bg-slate-200 animate-pulse"></div>
+    <div v-if="cargando" class="flex-1 p-3 space-y-2">
+      <div v-for="n in 10" :key="n" class="h-14 rounded-xl bg-slate-200 animate-pulse"></div>
     </div>
 
     <div v-else-if="!detalle" class="flex-1 flex items-center justify-center p-8">
@@ -24,57 +33,99 @@
     </div>
 
     <template v-else>
-      <CategoriaSlider
-        :categorias="categorias"
-        :resumen="resumenPorCategoria"
-        :activa="categoriaActual"
-        @seleccionar="categoriaActual = $event"
-      />
+      <!-- Encabezado de columnas de la tabla (sticky, alineado al píxel con las filas) -->
+      <div
+        role="row"
+        class="shrink-0 grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_9.5rem_8.5rem] items-center gap-x-3 px-3.5 pl-[1.125rem] py-2 bg-slate-100 border-b border-slate-200 text-[11px] font-black uppercase tracking-wider text-slate-500"
+      >
+        <span role="columnheader">
+          <template v-if="busquedaActiva">
+            Resultados para “{{ busqueda.trim() }}” ({{ articulosVisibles.length }})
+          </template>
+          <template v-else>
+            Artículo
+          </template>
+        </span>
+        <span role="columnheader" class="hidden sm:block text-right">Referencia</span>
+        <span role="columnheader" class="text-right">Conteo</span>
+      </div>
 
-      <!-- Patrón tomado de apps de conteo reales (MarginEdge/Apicbase): dentro de una
-           categoría larga no se muestra todo en una sola masa — se agrupa por lo que
-           requiere acción primero ("Necesita atención"), luego lo que falta contar,
-           y al final lo ya resuelto, con encabezado pegajoso por grupo. Así una
-           categoría con 17-23 artículos se escanea en segundos en vez de buscar a ojo. -->
-      <div class="flex-1 overflow-y-auto p-3 space-y-5">
-        <div v-if="!articulosCategoria.length" class="bg-white border border-slate-200 rounded-2xl p-6 text-center text-slate-400">
-          No hay artículos pendientes en esta categoría.
+      <!-- Tabla densa por grupos de triage -->
+      <div role="table" aria-label="Artículos de inventario" class="flex-1 overflow-y-auto bg-white">
+        <div v-if="!articulosVisibles.length" class="p-10 text-center text-sm text-slate-400">
+          <template v-if="busquedaActiva">
+            No se encontraron artículos que coincidan con “{{ busqueda.trim() }}”.
+          </template>
+          <template v-else>
+            No hay artículos pendientes en esta categoría.
+          </template>
         </div>
-        <section v-for="grupo in gruposCategoria" :key="grupo.titulo" class="space-y-2">
+
+        <section v-for="grupo in gruposVisibles" :key="grupo.clave" role="rowgroup">
+          <button
+            v-if="grupo.colapsable"
+            type="button"
+            class="sticky top-0 z-10 w-full flex items-center justify-between px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider border-y border-slate-200/80 backdrop-blur"
+            :class="grupo.estilo"
+            :aria-expanded="!yaContadoColapsado"
+            @click="yaContadoColapsado = !yaContadoColapsado"
+          >
+            <span>{{ grupo.titulo }} · {{ grupo.items.length }}</span>
+            <ChevronDown
+              class="h-4 w-4 transition-transform"
+              :class="yaContadoColapsado ? '-rotate-90' : ''"
+            />
+          </button>
           <h2
-            class="sticky top-0 z-10 -mx-3 px-3 py-1.5 text-xs font-black uppercase tracking-wide backdrop-blur"
+            v-else
+            class="sticky top-0 z-10 px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider border-y border-slate-200/80 backdrop-blur"
             :class="grupo.estilo"
           >
             {{ grupo.titulo }} · {{ grupo.items.length }}
           </h2>
-          <div class="space-y-2">
-            <ArticuloPill v-for="a in grupo.items" :key="a.id" :articulo="a" @click="modalArticulo = a" />
+
+          <div
+            v-show="!grupo.colapsable || !yaContadoColapsado"
+            class="divide-y divide-slate-100"
+          >
+            <ArticuloPill
+              v-for="a in grupo.items"
+              :key="a.id"
+              :articulo="a"
+              :categoria-nombre="busquedaActiva ? nombreCategoria(a.categoria_id) : undefined"
+              @click="modalArticulo = a"
+            />
           </div>
         </section>
       </div>
 
-      <!-- Barra inferior: lo que antes vivía arriba (pendientes, filtro, cerrar conteo).
-           Fija al fondo del flex-col, nunca se superpone al hacer scroll porque es un
-           hermano shrink-0, no un overlay. -->
-      <div class="safe-area-bottom shrink-0 border-t border-slate-200 bg-white px-3 pt-2">
-        <div class="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden mb-2">
+      <!-- Barra inferior: progreso, filtro táctil y cierre -->
+      <div class="safe-area-bottom shrink-0 border-t border-slate-200 bg-white px-3 pt-2 pb-2">
+        <div class="h-1 w-full rounded-full bg-slate-200 overflow-hidden mb-2">
           <div
             class="h-full rounded-full bg-emerald-500 transition-all"
             :style="{ width: `${progreso}%` }"
           ></div>
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-xs font-bold text-slate-500 whitespace-nowrap">
-            {{ contados }} de {{ detalle.articulos.length }} contados
+          <span class="text-xs font-bold text-slate-600 tabular-nums whitespace-nowrap">
+            {{ contados }} / {{ detalle.articulos.length }}
           </span>
-          <label class="ml-1 flex items-center gap-1.5 text-xs font-bold text-slate-400">
-            <input v-model="soloPendientes" type="checkbox" class="h-4 w-4 rounded border-slate-300">
-            Solo pendientes
-          </label>
+          <button
+            type="button"
+            class="min-h-[2.5rem] px-3 rounded-xl border text-xs font-bold transition-colors active:scale-[0.97]"
+            :class="soloPendientes
+              ? 'bg-[#00126D] border-[#00126D] text-white'
+              : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'"
+            :aria-pressed="soloPendientes"
+            @click="soloPendientes = !soloPendientes"
+          >
+            Solo pendientes ({{ pendientes }})
+          </button>
           <button
             v-if="!detalle.cerrado"
             type="button"
-            class="ml-auto min-h-[2.5rem] px-4 rounded-lg bg-slate-800 text-white font-bold text-xs disabled:opacity-40"
+            class="ml-auto min-h-[2.5rem] px-4 rounded-xl bg-slate-900 text-white font-bold text-xs disabled:opacity-40 active:scale-[0.97]"
             :disabled="busy"
             @click="cerrar"
           >
@@ -100,7 +151,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ArrowLeft } from 'lucide-vue-next'
+import { ArrowLeft, ChevronDown } from 'lucide-vue-next'
 import api from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import CategoriaSlider from '@/components/inventario/CategoriaSlider.vue'
@@ -118,8 +169,14 @@ const categorias = ref<Catalogo[]>([])
 const detalle = ref<Detalle | null>(null)
 const conteoId = ref(0)
 const categoriaActual = ref<number | null>(null)
+const busqueda = ref('')
 const soloPendientes = ref(false)
+const yaContadoColapsado = ref(false)
 const modalArticulo = ref<Item | null>(null)
+
+const volverTo = computed(() => ({
+  name: auth.role === 'administrador' ? 'admin-hub' : 'personal-hub',
+}))
 
 const pendientes = computed(() => detalle.value?.articulos.filter(a => !a.lectura).length ?? 0)
 const contados = computed(() => (detalle.value?.articulos.length ?? 0) - pendientes.value)
@@ -128,19 +185,47 @@ const progreso = computed(() => {
   return total ? Math.round((contados.value / total) * 100) : 0
 })
 
-const articulosCategoria = computed(() => {
-  const base = detalle.value?.articulos.filter(a => a.categoria_id === categoriaActual.value) ?? []
+const busquedaActiva = computed(() => busqueda.value.trim().length > 0)
+
+function normalizar(texto: string) {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+
+const mapaCategorias = computed(() => {
+  const mapa = new Map<number, string>()
+  for (const c of categorias.value) mapa.set(c.id, c.nombre)
+  return mapa
+})
+
+function nombreCategoria(id: number) {
+  return mapaCategorias.value.get(id) ?? ''
+}
+
+const articulosVisibles = computed(() => {
+  const todos = detalle.value?.articulos ?? []
+  let base: Item[]
+  if (busquedaActiva.value) {
+    const q = normalizar(busqueda.value.trim())
+    base = todos.filter(a =>
+      normalizar(a.nombre).includes(q)
+      || (a.alias && normalizar(a.alias).includes(q)),
+    )
+  } else {
+    base = todos.filter(a => a.categoria_id === categoriaActual.value)
+  }
   return soloPendientes.value ? base.filter(a => !a.lectura) : base
 })
 
 interface GrupoTriage {
+  clave: string
   titulo: string
   estilo: string
+  colapsable?: boolean
   items: Item[]
 }
 
-const gruposCategoria = computed<GrupoTriage[]>(() => {
-  const base = articulosCategoria.value
+const gruposVisibles = computed<GrupoTriage[]>(() => {
+  const base = articulosVisibles.value
   const urgentes = base.filter(a => estadoPastilla(a) === 'urgente')
   const porPedir = base.filter(a => estadoPastilla(a) === 'pedir')
   const sinContar = base.filter(a => estadoPastilla(a) === 'pendiente')
@@ -152,16 +237,28 @@ const gruposCategoria = computed<GrupoTriage[]>(() => {
   const grupos: GrupoTriage[] = []
   if (urgentes.length || porPedir.length) {
     grupos.push({
+      clave: 'atencion',
       titulo: 'Necesita atención',
-      estilo: 'bg-red-100/90 text-red-800',
+      estilo: 'bg-red-50/95 text-red-800',
       items: [...urgentes, ...porPedir],
     })
   }
   if (sinContar.length) {
-    grupos.push({ titulo: 'Falta contar', estilo: 'bg-slate-100/90 text-slate-600', items: sinContar })
+    grupos.push({
+      clave: 'pendiente',
+      titulo: 'Falta contar',
+      estilo: 'bg-slate-50/95 text-slate-600',
+      items: sinContar,
+    })
   }
   if (contadosOk.length) {
-    grupos.push({ titulo: 'Ya contado', estilo: 'bg-emerald-50/90 text-emerald-700', items: contadosOk })
+    grupos.push({
+      clave: 'contado',
+      titulo: 'Ya contado',
+      estilo: 'bg-emerald-50/95 text-emerald-700',
+      colapsable: true,
+      items: contadosOk,
+    })
   }
   return grupos
 })
@@ -176,6 +273,11 @@ const resumenPorCategoria = computed(() => {
   }
   return mapa
 })
+
+function seleccionarCategoria(id: number) {
+  categoriaActual.value = id
+  busqueda.value = ''
+}
 
 function mensaje(e: unknown) {
   error.value = (e as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'No se pudo completar la operación. Intenta de nuevo.'

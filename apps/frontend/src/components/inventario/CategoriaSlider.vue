@@ -1,78 +1,97 @@
 <template>
-  <nav aria-label="Categorías de inventario" class="shrink-0 bg-[#00126D] py-2.5">
-    <div class="flex items-center gap-1.5 px-1.5">
+  <nav aria-label="Categorías de inventario" class="shrink-0 bg-[#00126D] px-2.5 py-2">
+    <!-- Modo búsqueda inline: reemplaza temporalmente el strip de categorías sin sumar altura -->
+    <div v-if="buscando" class="flex items-center gap-2 h-11">
+      <div class="relative flex-1 flex items-center">
+        <Search class="pointer-events-none absolute left-3 h-4 w-4 text-blue-200" />
+        <input
+          ref="searchInputEl"
+          :value="busqueda"
+          type="search"
+          placeholder="Buscar artículo en todo el inventario..."
+          class="w-full h-11 pl-9 pr-9 rounded-xl bg-white/15 text-white placeholder:text-blue-200/80 text-sm font-semibold focus:outline-none focus:bg-white/20 focus:ring-2 focus:ring-white/40"
+          @input="$emit('update:busqueda', ($event.target as HTMLInputElement).value)"
+          @keydown.escape="cerrarBusqueda"
+        />
+        <button
+          v-if="busqueda"
+          type="button"
+          aria-label="Limpiar búsqueda"
+          class="absolute right-2 w-7 h-7 flex items-center justify-center rounded-lg text-blue-100 hover:bg-white/15"
+          @click="$emit('update:busqueda', '')"
+        >
+          <X class="h-4 w-4" />
+        </button>
+      </div>
       <button
         type="button"
-        aria-label="Categoría anterior"
-        class="shrink-0 w-10 h-10 flex items-center justify-center rounded-full bg-white/10 text-white disabled:opacity-20 focus:outline-none focus-visible:ring-4 focus-visible:ring-white/40"
-        :disabled="currentIndex <= 0"
-        @click="ir(currentIndex - 1)"
+        class="h-11 px-3 shrink-0 rounded-xl bg-white/10 text-blue-100 text-xs font-bold hover:bg-white/20 active:scale-[0.97]"
+        @click="cerrarBusqueda"
       >
-        <ChevronLeft class="h-6 w-6" />
+        Listo
       </button>
+    </div>
+
+    <!-- Barra unificada: Volver + Scroll táctil de categorías + Buscar -->
+    <div v-else class="flex items-center gap-2 h-11">
+      <router-link
+        :to="volverTo"
+        aria-label="Volver"
+        class="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 active:scale-[0.96] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+      >
+        <ArrowLeft class="h-5 w-5" />
+      </router-link>
 
       <div
-        ref="scrollerEl"
-        class="no-scrollbar flex-1 flex items-center gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory px-2 py-1.5"
+        class="no-scrollbar flex-1 flex items-center gap-1.5 overflow-x-auto scroll-smooth snap-x py-0.5"
       >
         <button
-          v-for="(c, i) in categorias"
+          v-for="c in categorias"
           :key="c.id"
           :ref="(el) => setChipRef(c.id, el)"
           type="button"
-          class="snap-center shrink-0 flex flex-col items-center justify-center gap-1 rounded-3xl border-2 px-2 transition-all active:scale-[0.97] focus:outline-none focus-visible:ring-4 focus-visible:ring-white/40"
+          class="snap-start shrink-0 h-10 px-3.5 rounded-xl flex items-center gap-2 transition-all active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
           :class="c.id === activa
-            ? 'w-36 h-20 sm:w-48 sm:h-24 bg-white border-white text-[#00126D] shadow-lg'
-            : 'w-24 h-14 sm:w-28 sm:h-16 bg-white/10 border-transparent text-blue-100 opacity-70 scale-95'"
+            ? 'bg-white text-[#00126D] shadow-sm'
+            : 'bg-white/10 text-blue-100 hover:bg-white/15'"
           :aria-current="c.id === activa ? 'true' : undefined"
-          @click="ir(i)"
+          @click="$emit('seleccionar', c.id)"
         >
-          <span
-            class="font-black text-center leading-tight line-clamp-2"
-            :class="c.id === activa ? 'text-base sm:text-lg' : 'text-xs'"
-          >{{ c.nombre }}</span>
+          <span class="font-bold text-sm whitespace-nowrap">{{ c.nombre }}</span>
           <span
             v-if="resumen[c.id]?.atencion"
-            class="min-w-[1.5rem] h-5 px-1.5 rounded-full bg-amber-400 text-[#00126D] text-[11px] font-black flex items-center justify-center shrink-0"
+            class="min-w-[1.25rem] h-5 px-1.5 rounded-full bg-amber-400 text-[#00126D] text-[11px] font-black tabular-nums flex items-center justify-center"
+            :title="`${resumen[c.id].atencion} requieren atención`"
           >
-            {{ resumen[c.id].atencion }} por pedir
+            {{ resumen[c.id].atencion }}
           </span>
           <span
             v-else-if="resumen[c.id]?.pendientes"
-            class="text-[11px] font-bold shrink-0"
-            :class="c.id === activa ? 'text-[#00126D]/60' : 'text-white/50'"
+            class="text-[11px] font-bold tabular-nums"
+            :class="c.id === activa ? 'text-[#00126D]/60' : 'text-blue-200/70'"
           >
-            {{ resumen[c.id].pendientes }} pend.
+            {{ resumen[c.id].pendientes }}
           </span>
         </button>
       </div>
 
       <button
         type="button"
-        aria-label="Siguiente categoría"
-        class="shrink-0 w-10 h-10 flex items-center justify-center rounded-full bg-white/10 text-white disabled:opacity-20 focus:outline-none focus-visible:ring-4 focus-visible:ring-white/40"
-        :disabled="currentIndex >= categorias.length - 1"
-        @click="ir(currentIndex + 1)"
+        aria-label="Buscar artículo"
+        class="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl transition-all active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+        :class="busqueda ? 'bg-amber-400 text-[#00126D]' : 'bg-white/10 text-white hover:bg-white/20'"
+        @click="abrirBusqueda"
       >
-        <ChevronRight class="h-6 w-6" />
+        <Search class="h-5 w-5" />
       </button>
-    </div>
-
-    <!-- Indicador de posición: dónde estás dentro de la lista de categorías -->
-    <div class="flex items-center justify-center gap-1 pt-1.5">
-      <span
-        v-for="c in categorias"
-        :key="c.id"
-        class="h-1.5 rounded-full transition-all"
-        :class="c.id === activa ? 'w-4 bg-white' : 'w-1.5 bg-white/30'"
-      ></span>
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, watch } from 'vue'
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ref, nextTick, watch } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
+import { ArrowLeft, Search, X } from 'lucide-vue-next'
 import type { Catalogo } from './types'
 
 export interface ResumenCategoria {
@@ -86,17 +105,29 @@ const props = defineProps<{
   resumen: Record<number, ResumenCategoria>
   /** Id de la categoría activa; null si todavía no hay ninguna seleccionable. */
   activa: number | null
+  /** Destino del botón volver integrado en la barra. */
+  volverTo: RouteLocationRaw
+  /** Texto de búsqueda global (v-model:busqueda). */
+  busqueda: string
 }>()
 
 const emit = defineEmits<{
   seleccionar: [id: number]
+  'update:busqueda': [valor: string]
 }>()
 
-const currentIndex = computed(() => props.categorias.findIndex((c) => c.id === props.activa))
+const buscando = ref(false)
+const searchInputEl = ref<HTMLInputElement | null>(null)
 
-function ir(index: number) {
-  const c = props.categorias[index]
-  if (c) emit('seleccionar', c.id)
+async function abrirBusqueda() {
+  buscando.value = true
+  await nextTick()
+  searchInputEl.value?.focus()
+}
+
+function cerrarBusqueda() {
+  buscando.value = false
+  if (props.busqueda) emit('update:busqueda', '')
 }
 
 const chips = new Map<number, HTMLButtonElement>()
@@ -110,8 +141,6 @@ function setChipRef(id: number, el: Element | { $el: Element } | null) {
   chips.set(id, node as HTMLButtonElement)
 }
 
-// Al activarse una categoría (por tap, flechas, o selección por defecto), la centra
-// en el slider para que siempre se vea grande y en el centro.
 watch(
   () => props.activa,
   async (id) => {
@@ -124,8 +153,6 @@ watch(
 </script>
 
 <style scoped>
-/* Tailwind no trae utilidad para ocultar la scrollbar nativa; se oculta a propósito
-   para que el slider se lea como un carrusel deslizable, no como una lista con scrollbar. */
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
