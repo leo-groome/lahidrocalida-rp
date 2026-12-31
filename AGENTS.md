@@ -2,10 +2,11 @@
 
 > **Vigencia:** las reglas operativas de esta sección y de [docs/BRANCHING.md](docs/BRANCHING.md) prevalecen sobre instrucciones históricas más abajo. Verifica rutas y comandos contra el código.
 >
-> **Contexto primero:** lee [docs/ESTADO_ACTUAL.md](docs/ESTADO_ACTUAL.md) para saber cómo funciona
-> el sistema hoy, [docs/PLAN_V2.md](docs/PLAN_V2.md) para lo que se está construyendo, y
-> [docs/SPRINTS.md](docs/SPRINTS.md) como registro histórico. Linear es el tablero operativo para elegir trabajo. Este
-> archivo cubre solo convenciones y comandos.
+> **Entregas:** sigue el [workflow de desarrollo y auditoría](docs/entrega/CONTEXT.md) desde Linear hasta el PR revisado.
+>
+> **Contexto primero:** consulta Linear para alcance y estado, y verifica el comportamiento vigente
+> contra código y pruebas. [ESTADO_ACTUAL.md](docs/ESTADO_ACTUAL.md) orienta sobre el sistema.
+> [PLAN_V2.md](docs/PLAN_V2.md) y [SPRINTS.md](docs/SPRINTS.md) conservan contexto histórico.
 
 ## 🚀 Build, Lint & Test Commands
 
@@ -459,7 +460,7 @@ Cada tarea debe tener ticket. El usuario autorizó crear y actualizar tickets y 
 
 Flujo objetivo: rama `feature/`, `fix/`, `docs/` o `chore/` desde `develop` → PR a `develop` → PR de promoción a `main`. No hay rama QA permanente. No hagas commits directos en ramas permanentes. Revisa [docs/BRANCHING.md](docs/BRANCHING.md) y ejecuta los checks pertinentes antes de solicitar revisión. La promoción a producción requiere autorización; no asumas que el merge a `main` es inocuo.
 
-**Transición:** `develop` todavía no existe en el remoto al 2026-11-25. No la crees desde un checkout con trabajo sin integrar. Verifica el `main` remoto y la configuración de deploy antes de activarla; hasta entonces documenta la excepción de cualquier trabajo en curso.
+La rama `develop` está activa. Consulta la [guía de ramas](docs/BRANCHING.md) para la promoción.
 
 ## Comandos vigentes
 
