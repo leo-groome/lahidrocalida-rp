@@ -10,6 +10,7 @@ import {
   Clock,
   Users2,
   LayoutGrid,
+  Package,
   X,
 } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
@@ -35,6 +36,7 @@ const menuItems = [
   { id: 'gastos', name: 'Gastos', icon: Wallet },
   { id: 'turnos', name: 'Turnos', icon: Clock },
   { id: 'menu', name: 'Menú', icon: UtensilsCrossed },
+  { id: 'inventario', name: 'Inventario', icon: Package },
   { id: 'usuarios', name: 'Usuarios', icon: Users },
   { id: 'rrhh', name: 'Recursos Humanos', icon: Users2 },
   { id: 'configuracion', name: 'Ajustes', icon: Settings },

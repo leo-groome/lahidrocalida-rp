@@ -45,6 +45,8 @@ const areas = [
   { name: 'caja', title: 'Caja', description: 'Cobrar pedidos, gestionar turnos y revisar el corte.', icon: ReceiptText },
   { name: 'kds-manager', title: 'Cocina', description: 'Preparar y entregar los pedidos de cocina.', icon: ChefHat },
   { name: 'registro-rapido', title: 'Compras', description: 'Registrar gastos y compras con foto del ticket.', icon: ShoppingCart },
+  { name: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: ShoppingCart },
+  { name: 'inventario-compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ShoppingCart },
   { name: 'admin', title: 'Administración', description: 'Configurar el negocio y consultar la gestión.', icon: LayoutDashboard },
 ]
 

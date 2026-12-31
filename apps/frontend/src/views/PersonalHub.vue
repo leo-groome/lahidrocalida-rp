@@ -68,6 +68,8 @@ const todasLasAreas: Area[] = [
 const areasDisponibles = computed(() => {
   const areas = todasLasAreas.filter(area => area.modulo && auth.tieneAcceso(area.modulo))
   if (auth.role === 'compras') {
+    areas.unshift({ name: 'inventario-compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ReceiptText })
+    areas.unshift({ name: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: ReceiptText })
     areas.unshift({ name: 'registro-rapido', title: 'Compras', description: 'Registrar gastos y compras.', icon: ReceiptText })
   }
   return areas
