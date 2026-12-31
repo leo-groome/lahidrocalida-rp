@@ -47,7 +47,7 @@ pnpm dev                      # http://localhost:5173
 
 En un checkout de desarrollo con una base local vacía, inicia Compose desde la raíz
 después de preparar `apps/backend/.env` con un secreto local. Para esta variante
-usa `VITE_API_URL=http://localhost:8001` al iniciar el frontend.
+usa `VITE_API_URL=http://localhost:8001` y `VITE_WS_URL=ws://localhost:8001` al iniciar el frontend.
 
 ```bash
 docker compose up -d --build --wait backend
@@ -88,6 +88,32 @@ En `/login`, selecciona Mesero Demo, Cocina Demo o Caja Demo y usa el PIN
 Registra la entrada del personal o abre un turno de Caja desde la interfaz cuando
 el escenario lo requiera. Puedes crear un pedido de prueba en la mesa 11 con
 Tostada Demo. Estas credenciales son sintéticas y exclusivas del entorno local.
+
+### Dos entornos de desarrollo en paralelo
+
+En cada worktree elige un proyecto Compose distinto y cuatro puertos libres. Por
+ejemplo, en el segundo worktree ejecuta esto desde su raíz, después de preparar
+`apps/backend/.env`:
+
+```bash
+export COMPOSE_PROJECT_NAME=hidro-dev-b
+export DEV_POSTGRES_PORT=15434 DEV_REDIS_PORT=16380 DEV_API_PORT=18002
+export DEV_FRONTEND_PORT=15174
+```
+
+Incluye `http://localhost:15174` en `CORS_ORIGINS` del archivo
+`apps/backend/.env` de ese worktree. Levanta Compose y carga los datos sintéticos
+con los comandos de arriba en la misma terminal. Luego inicia el frontend:
+
+```bash
+VITE_API_URL="http://localhost:${DEV_API_PORT}" \
+VITE_WS_URL="ws://localhost:${DEV_API_PORT}" \
+pnpm --filter frontend dev --host localhost --port "${DEV_FRONTEND_PORT}" --strictPort
+```
+
+Compose separa red y volumen por proyecto. Para detener un entorno, ejecuta
+`docker compose -p hidro-dev-b down`. Al retomar el worktree, vuelve a exportar
+sus valores antes de ejecutar comandos de Compose.
 
 ### Servicio de impresión (opcional, solo Windows)
 
