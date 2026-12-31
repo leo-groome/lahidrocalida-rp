@@ -635,6 +635,18 @@ class KdsDevice(Base):
     sucursal = relationship("Sucursal")
 
 
+class InventarioCategoria(Base):
+    """Categorías del conteo; independientes de las categorías de compras."""
+
+    __tablename__ = "inventario_categorias"
+    __table_args__ = (
+        UniqueConstraint("sucursal_id", "nombre", name="uq_inventario_categoria_nombre"),
+    )
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False, index=True)
+    nombre = Column(String(80), nullable=False)
+
+
 class InventarioArticulo(Base):
     """Configuración local de un artículo para conteos, sin saldo implícito."""
 
@@ -649,7 +661,7 @@ class InventarioArticulo(Base):
     articulo_id = Column(Integer, ForeignKey("articulos.id"), nullable=True)
     nombre = Column(String(150), nullable=False)
     alias = Column(String(150))
-    categoria_id = Column(Integer, ForeignKey("categorias_articulo.id"), nullable=False)
+    categoria_id = Column(Integer, ForeignKey("inventario_categorias.id"), nullable=False)
     unidad = Column(String(20), nullable=False)
     minimo = Column(Numeric(12, 3))
     objetivo = Column(Numeric(12, 3))

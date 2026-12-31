@@ -14,8 +14,8 @@ from app.db.session import get_db
 from app.deps import require_roles
 from app.models import (
     Articulo,
-    CategoriaArticulo,
     InventarioArticulo,
+    InventarioCategoria,
     InventarioConteo,
     InventarioLectura,
     Proveedor,
@@ -91,7 +91,7 @@ def registro(a):
 
 
 def validar_referencias(data, db, sid):
-    if not db.get(CategoriaArticulo, data.categoria_id):
+    if not db.query(InventarioCategoria).filter_by(id=data.categoria_id, sucursal_id=sid).first():
         raise HTTPException(422, "Categoría inexistente")
     if data.articulo_id and not db.get(Articulo, data.articulo_id):
         raise HTTPException(422, "Artículo de compras inexistente")
@@ -100,6 +100,83 @@ def validar_referencias(data, db, sid):
         and not db.query(Proveedor).filter_by(id=data.proveedor_id, sucursal_id=sid).first()
     ):
         raise HTTPException(422, "Proveedor inexistente en esta sucursal")
+
+
+class Categoria(BaseModel):
+    nombre: str = Field(min_length=1, max_length=80)
+
+    @model_validator(mode="after")
+    def validar(self):
+        self.nombre = self.nombre.strip()
+        if not self.nombre:
+            raise ValueError("El nombre es obligatorio")
+        return self
+
+
+def buscar_categoria(db, sid, categoria_id):
+    c = db.query(InventarioCategoria).filter_by(id=categoria_id, sucursal_id=sid).first()
+    if not c:
+        raise HTTPException(404, "Categoría no encontrada")
+    return c
+
+
+def guardar_categoria(db, c):
+    duplicada = db.query(InventarioCategoria.id).filter(
+        InventarioCategoria.sucursal_id == c.sucursal_id,
+        func.lower(InventarioCategoria.nombre) == c.nombre.lower(),
+    )
+    if c.id:
+        duplicada = duplicada.filter(InventarioCategoria.id != c.id)
+    with db.no_autoflush:
+        if duplicada.first():
+            raise HTTPException(409, "La categoría ya existe")
+    db.add(c)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "La categoría ya existe") from None
+    return {"id": c.id, "nombre": c.nombre}
+
+
+@router.get("/categorias")
+def categorias(db: Session = Depends(get_db), user: Usuario = Depends(lector)):
+    return [
+        {"id": c.id, "nombre": c.nombre}
+        for c in db.query(InventarioCategoria)
+        .filter_by(sucursal_id=sucursal(user))
+        .order_by(func.lower(InventarioCategoria.nombre))
+    ]
+
+
+@router.post("/categorias", status_code=201)
+def crear_categoria(data: Categoria, db: Session = Depends(get_db), user: Usuario = Depends(admin)):
+    return guardar_categoria(
+        db, InventarioCategoria(sucursal_id=sucursal(user), nombre=data.nombre)
+    )
+
+
+@router.put("/categorias/{categoria_id}")
+def editar_categoria(
+    categoria_id: int,
+    data: Categoria,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(admin),
+):
+    c = buscar_categoria(db, sucursal(user), categoria_id)
+    c.nombre = data.nombre
+    return guardar_categoria(db, c)
+
+
+@router.delete("/categorias/{categoria_id}", status_code=204)
+def borrar_categoria(
+    categoria_id: int, db: Session = Depends(get_db), user: Usuario = Depends(admin)
+):
+    c = buscar_categoria(db, sucursal(user), categoria_id)
+    if db.query(InventarioArticulo.id).filter_by(categoria_id=c.id).first():
+        raise HTTPException(409, "La categoría tiene artículos; muévelos primero")
+    db.delete(c)
+    db.commit()
 
 
 @router.get("/articulos")

@@ -292,7 +292,7 @@ function elegirCategoriaInicial() {
 async function cargar() {
   try {
     const [cs, counts] = await Promise.all([
-      api.get('/gastos/categorias-articulo'),
+      api.get('/inventario/categorias'),
       api.get<Conteo[]>('/inventario/conteos'),
     ])
     categorias.value = cs.data

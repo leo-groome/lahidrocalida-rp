@@ -1,6 +1,7 @@
 <template>
   <section class="space-y-4">
     <p v-if="error" role="alert" class="rounded-xl bg-red-100 p-3 text-sm text-red-800">{{ error }}</p>
+    <CategoriasInventario :categorias="categorias" @cambio="cargar" />
     <ConfigArticulosSection
       v-model:form="form"
       :categorias="categorias"
@@ -19,6 +20,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import api from '@/api/client'
+import CategoriasInventario from '@/components/inventario/CategoriasInventario.vue'
 import ConfigArticulosSection from '@/components/inventario/ConfigArticulosSection.vue'
 import type { FormArticulo } from '@/components/inventario/ConfigArticulosSection.vue'
 import type { Catalogo, Item } from '@/components/inventario/types'
@@ -41,7 +43,7 @@ function mensaje(e: unknown) {
 async function cargar() {
   try {
     const [cs, ps, as, ins] = await Promise.all([
-      api.get('/gastos/categorias-articulo'),
+      api.get('/inventario/categorias'),
       api.get('/gastos/proveedores'),
       api.get('/gastos/articulos'),
       api.get('/inventario/articulos'),
