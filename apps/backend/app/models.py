@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.types import DECIMAL
@@ -633,3 +635,86 @@ class KdsDevice(Base):
     revocado_en = Column(DateTime(timezone=True), nullable=True)
 
     sucursal = relationship("Sucursal")
+
+
+class InventarioCategoria(Base):
+    """Categorías del conteo; independientes de las categorías de compras."""
+
+    __tablename__ = "inventario_categorias"
+    __table_args__ = (
+        UniqueConstraint("id", "sucursal_id", name="uq_inventario_categoria_sucursal"),
+    )
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
+    nombre = Column(String(80), nullable=False)
+
+
+class InventarioArticulo(Base):
+    """Configuración local de un artículo para conteos, sin saldo implícito."""
+
+    __tablename__ = "inventario_articulos"
+    __table_args__ = (
+        UniqueConstraint("sucursal_id", "articulo_id", name="uq_inventario_articulo_sucursal"),
+        ForeignKeyConstraint(
+            ["categoria_id", "sucursal_id"],
+            ["inventario_categorias.id", "inventario_categorias.sucursal_id"],
+            name="fk_inventario_articulo_categoria",
+        ),
+        CheckConstraint("minimo IS NULL OR minimo >= 0", name="ck_inventario_minimo"),
+        CheckConstraint("objetivo IS NULL OR objetivo >= 0", name="ck_inventario_objetivo"),
+    )
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False, index=True)
+    articulo_id = Column(Integer, ForeignKey("articulos.id"), nullable=True)
+    nombre = Column(String(150), nullable=False)
+    alias = Column(String(150))
+    categoria_id = Column(Integer, nullable=False)
+    unidad = Column(String(20), nullable=False)
+    minimo = Column(Numeric(12, 3))
+    objetivo = Column(Numeric(12, 3))
+    proveedor_id = Column(Integer, ForeignKey("proveedores.id"))
+    activo = Column(Boolean, nullable=False, default=True, server_default="true")
+
+
+for _modelo, _indice in (
+    (InventarioCategoria, "uq_inventario_categoria_nombre"),
+    (InventarioArticulo, "uq_inventario_articulo_nombre"),
+):
+    Index(_indice, _modelo.sucursal_id, func.lower(_modelo.nombre), unique=True)
+
+
+class InventarioConteo(Base):
+    __tablename__ = "inventario_conteos"
+    __table_args__ = (
+        UniqueConstraint("sucursal_id", "client_request_id", name="uq_conteo_request"),
+    )
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    client_request_id = Column(String(36), nullable=False)
+    fecha = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)
+    cerrado = Column(Boolean, nullable=False, default=False, server_default="false")
+
+
+class InventarioLectura(Base):
+    """Lecturas inmutables: una corrección agrega un registro, no sobrescribe."""
+
+    __tablename__ = "inventario_lecturas"
+    __table_args__ = (
+        UniqueConstraint("conteo_id", "client_request_id", name="uq_lectura_request"),
+        CheckConstraint("cantidad IS NULL OR cantidad >= 0", name="ck_lectura_cantidad"),
+        CheckConstraint(
+            "estado IS NULL OR estado IN ('suficiente', 'pedir', 'urgente')",
+            name="ck_lectura_estado",
+        ),
+        CheckConstraint("(cantidad IS NULL) <> (estado IS NULL)", name="ck_lectura_valor"),
+    )
+    id = Column(Integer, primary_key=True)
+    conteo_id = Column(Integer, ForeignKey("inventario_conteos.id"), nullable=False, index=True)
+    inventario_articulo_id = Column(Integer, ForeignKey("inventario_articulos.id"), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    client_request_id = Column(String(36), nullable=False)
+    cantidad = Column(Numeric(12, 3))
+    estado = Column(String(20))
+    unidad = Column(String(20), nullable=False)
+    fecha = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)

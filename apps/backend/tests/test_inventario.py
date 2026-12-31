@@ -1,0 +1,108 @@
+from uuid import uuid4
+
+from app.models import CategoriaArticulo, InventarioCategoria, Sucursal, Usuario
+
+
+def key():
+    return str(uuid4())
+
+
+def test_conteo_y_lista(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    categoria = InventarioCategoria(sucursal_id=seed["sucursal"].id, nombre="Fríos")
+    db_session.add(categoria)
+    db_session.commit()
+    item = client.post(
+        "/inventario/articulos",
+        json={
+            "nombre": "Crema",
+            "categoria_id": categoria.id,
+            "unidad": "pza",
+            "minimo": 2,
+            "objetivo": 5,
+        },
+    )
+    assert item.status_code == 201, item.text
+    item_id = item.json()["id"]
+    request = {"client_request_id": key()}
+    session = client.post("/inventario/conteos", json=request)
+    assert session.status_code == 200
+    conteo_id = session.json()["id"]
+    assert client.post("/inventario/conteos", json=request).json()["id"] == conteo_id
+    lectura = {"client_request_id": key(), "articulo_id": item_id, "cantidad": "2"}
+    url = f"/inventario/conteos/{conteo_id}/lecturas"
+    assert client.post(url, json=lectura).status_code == 200
+    assert client.post(url, json=lectura).status_code == 200
+    assert client.post(url, json={**lectura, "cantidad": "1"}).status_code == 409
+    detail = client.get(f"/inventario/conteos/{conteo_id}").json()["articulos"][0]
+    assert detail["situacion"] == "pedir"
+    assert float(detail["cantidad_sugerida"]) == 3
+    assert client.post(f"/inventario/conteos/{conteo_id}/cerrar").status_code == 200
+    assert client.post(url, json={**lectura, "client_request_id": key()}).status_code == 409
+
+
+def test_roles_y_aislamiento(client, db_session, seed):
+    assert client.get("/inventario/articulos").status_code == 403
+    seed["usuario"].rol = "administrador"
+    categoria = InventarioCategoria(sucursal_id=seed["sucursal"].id, nombre="Verduras")
+    other = Sucursal(nombre="Otra")
+    db_session.add_all([categoria, other])
+    db_session.commit()
+    response = client.post(
+        "/inventario/articulos",
+        json={"nombre": "Cebolla", "categoria_id": categoria.id, "unidad": "kg"},
+    )
+    assert response.status_code == 201
+    other_user = Usuario(
+        nombre="Otro", pin="x", rol="administrador", sucursal_id=other.id, activo=True
+    )
+    db_session.add(other_user)
+    db_session.commit()
+    from app.auth import get_current_active_user
+    from app.main import app
+
+    app.dependency_overrides[get_current_active_user] = lambda: other_user
+    assert client.get("/inventario/articulos").json() == []
+    assert (
+        client.put(
+            f"/inventario/articulos/{response.json()['id']}",
+            json={"nombre": "X", "categoria_id": categoria.id, "unidad": "kg"},
+        ).status_code
+        == 404
+    )
+
+
+def test_categorias_separadas_de_compras(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    creada = client.post("/inventario/categorias", json={"nombre": " Limpieza "})
+    assert creada.status_code == 201, creada.text
+    categoria_id = creada.json()["id"]
+    assert client.post("/inventario/categorias", json={"nombre": "limpieza"}).status_code == 409
+    assert db_session.query(CategoriaArticulo).count() == 0
+    url = f"/inventario/categorias/{categoria_id}"
+    assert client.put(url, json={"nombre": "Aseo"}).json()["nombre"] == "Aseo"
+    item = {"nombre": "Cloro", "categoria_id": categoria_id, "unidad": "litro"}
+    assert client.post("/inventario/articulos", json=item).status_code == 201
+    assert client.delete(url).status_code == 409
+
+    otra = Sucursal(nombre="Otra")
+    db_session.add(otra)
+    db_session.commit()
+    ajena = InventarioCategoria(sucursal_id=otra.id, nombre="Ajena")
+    db_session.add(ajena)
+    db_session.commit()
+    assert [c["nombre"] for c in client.get("/inventario/categorias").json()] == ["Aseo"]
+    assert client.delete(f"/inventario/categorias/{ajena.id}").status_code == 404
+    response = client.post("/inventario/articulos", json={**item, "categoria_id": ajena.id})
+    assert response.status_code == 422
+
+
+def test_nombre_de_articulo_no_se_duplica(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Verdura"}).json()
+    item = {"nombre": "Cebolla", "categoria_id": categoria["id"], "unidad": "kg"}
+    assert client.post("/inventario/articulos", json=item).status_code == 201
+    repetido = client.post("/inventario/articulos", json={**item, "nombre": "CEBOLLA"})
+    assert repetido.status_code == 409
