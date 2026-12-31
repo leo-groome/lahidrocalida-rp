@@ -131,6 +131,16 @@ Tamaño de los routers: `pedidos.py` 1 464 · `turnos.py` 965 · `admin.py` 880 
 **Relaciones clave:** `Turno → Pedido` y `Turno → Gasto` (el turno es la unidad contable, no la
 fecha); `Pedido → ArticuloPedido` y `Gasto → GastoDetalle` con cascade delete.
 
+**Inventario (conteos físicos):** `inventario_categorias`, `inventario_articulos`,
+`inventario_conteos` e `inventario_lecturas`, todas por sucursal. Las categorías son propias y no
+se mezclan con `categorias_articulo` de compras. `inventario_articulos.articulo_id` queda reservado
+para conectar con compras; hoy un gasto no mueve el inventario. Carga inicial:
+`apps/backend/scripts/carga_inventario.sql` (solo primera carga; si se renombra un artículo y se
+repite, se vuelve a crear).
+**Reversión** (migración `b8c9d0e1f2a3`): una imagen anterior no arranca contra la base migrada.
+O se baja la migración con la imagen nueva (`alembic downgrade c3d4e5f6a1b2`, **borra los conteos**),
+o se revierte el código conservando el archivo de migración (preferido, no pierde datos).
+
 **Lo que no existe:** stock ni movimientos de inventario, relación platillo→insumo (BOM), campos
 fiscales (`subtotal`/`iva`/`rfc`), bitácora de eventos de pedido, tabla de aprobaciones.
 
@@ -170,6 +180,7 @@ admin cualquiera.
 - `/reportes` — `/dia/tickets`, `/dia/analytics`
 - `/asistencia` — `/`, `/usuario/{id}`, `/resumen` (solo admin)
 - `/admin` — `/analytics` por rango
+- `/inventario` — `/categorias`, `/articulos`, `/conteos` (administrador y compras; configurar solo administrador)
 - WS `/ws/{client_type}?token={JWT}` (**el JWT completo queda en los logs de acceso, ver §12**) ·
   `GET /ws/stats` (**sin auth**)
 - `/health`, `/health/database`
