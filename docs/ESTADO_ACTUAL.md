@@ -165,7 +165,8 @@ admin cualquiera.
 - `/platillos` — CRUD + `PATCH /{id}/disponibilidad` + `/ordenados-popularidad`
 - `/turnos` — `iniciar`, `activo`, `{id}/resumen`, `{id}/cerrar`, `historial`
 - `/gastos` — CRUD de gastos, proveedores, categorías, artículos; nómina por tanda
-- `/propinas` — `/reporte`, `/detalle`
+- `/propinas` — `/reporte`, `/detalle`, `/dia`, `/turno` (sin PIN, solo turno en curso), `/reparto`
+  (con PIN de admin; `turno_id` o `fecha` histórico admin-only) — VAL-303
 - `/reportes` — `/dia/tickets`, `/dia/analytics`
 - `/asistencia` — `/`, `/usuario/{id}`, `/resumen` (solo admin)
 - `/admin` — `/analytics` por rango
