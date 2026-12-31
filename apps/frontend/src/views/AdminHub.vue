@@ -20,12 +20,12 @@
           v-for="area in areas"
           :key="area.name"
           :to="{ name: area.name }"
-          class="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl"
+          class="group flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl"
         >
           <component :is="area.icon" class="mb-5 h-9 w-9 text-blue-600 transition group-hover:scale-110" />
           <h2 class="text-xl font-black text-slate-800">{{ area.title }}</h2>
           <p class="mt-2 text-sm leading-6 text-slate-500">{{ area.description }}</p>
-          <span class="mt-5 inline-block text-sm font-bold text-blue-600">Entrar →</span>
+          <span class="mt-auto pt-5 inline-block text-sm font-bold text-blue-600">Entrar →</span>
         </router-link>
       </div>
     </section>
@@ -33,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { LayoutDashboard, ReceiptText, ChefHat, UtensilsCrossed, ShoppingCart } from 'lucide-vue-next'
+import { LayoutDashboard, ReceiptText, ChefHat, UtensilsCrossed, ShoppingCart, Package, ClipboardList } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
@@ -45,8 +45,8 @@ const areas = [
   { name: 'caja', title: 'Caja', description: 'Cobrar pedidos, gestionar turnos y revisar el corte.', icon: ReceiptText },
   { name: 'kds-manager', title: 'Cocina', description: 'Preparar y entregar los pedidos de cocina.', icon: ChefHat },
   { name: 'registro-rapido', title: 'Compras', description: 'Registrar gastos y compras con foto del ticket.', icon: ShoppingCart },
-  { name: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: ShoppingCart },
-  { name: 'inventario-compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ShoppingCart },
+  { name: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: Package },
+  { name: 'inventario-compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ClipboardList },
   { name: 'admin', title: 'Administración', description: 'Configurar el negocio y consultar la gestión.', icon: LayoutDashboard },
 ]
 

@@ -20,12 +20,12 @@
           v-for="area in areasDisponibles"
           :key="area.name"
           :to="{ name: area.name }"
-          class="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl"
+          class="group flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl"
         >
           <component :is="area.icon" class="mb-5 h-9 w-9 text-blue-600 transition group-hover:scale-110" />
           <h2 class="text-xl font-black text-slate-800">{{ area.title }}</h2>
           <p class="mt-2 text-sm leading-6 text-slate-500">{{ area.description }}</p>
-          <span class="mt-5 inline-block text-sm font-bold text-blue-600">Entrar →</span>
+          <span class="mt-auto pt-5 inline-block text-sm font-bold text-blue-600">Entrar →</span>
         </router-link>
       </div>
 
@@ -43,7 +43,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { AlertTriangle, ChefHat, ReceiptText, UtensilsCrossed } from 'lucide-vue-next'
+import { AlertTriangle, ChefHat, ClipboardList, Package, ReceiptText, ShoppingCart, UtensilsCrossed } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import type { Modulo } from '@/utils/permisos'
@@ -68,9 +68,9 @@ const todasLasAreas: Area[] = [
 const areasDisponibles = computed(() => {
   const areas = todasLasAreas.filter(area => area.modulo && auth.tieneAcceso(area.modulo))
   if (auth.role === 'compras') {
-    areas.unshift({ name: 'inventario-compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ReceiptText })
-    areas.unshift({ name: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: ReceiptText })
-    areas.unshift({ name: 'registro-rapido', title: 'Compras', description: 'Registrar gastos y compras.', icon: ReceiptText })
+    areas.unshift({ name: 'inventario-compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ClipboardList })
+    areas.unshift({ name: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: Package })
+    areas.unshift({ name: 'registro-rapido', title: 'Compras', description: 'Registrar gastos y compras.', icon: ShoppingCart })
   }
   return areas
 })
