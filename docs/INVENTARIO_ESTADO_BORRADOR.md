@@ -20,6 +20,6 @@ Estado al 30 de diciembre de 2026: **prototipo en desarrollo, no aprobado para i
 
 ## Entorno de demostración local
 
-En la sesión anterior se usó el worktree `../lahidrocalida-inventario`, backend `localhost:8002`, frontend `localhost:5173`, PostgreSQL `5434` y Redis `6380`. La base y sus conteos son efímeros y locales. Los cambios de puertos en `docker-compose.yml` y archivos `.env` son configuración local y no forman parte de este corte. No reutilizar credenciales de demostración fuera de desarrollo.
+En la sesión anterior se usó el worktree `../lahidrocalida-inventario`, backend `localhost:8002`, frontend `localhost:5173`, PostgreSQL `5434` y Redis `6380`. La base y sus conteos son efímeros y locales. La migración de inventario fue reencadenada después de las migraciones nuevas de `develop`; una base local que ya la aplicó con el historial anterior debe recrearse o reconciliarse cuidadosamente antes de seguir migrando. Los cambios de puertos en `docker-compose.yml` y archivos `.env` son configuración local y no forman parte de este corte. No reutilizar credenciales de demostración fuera de desarrollo.
 
 La sesión anterior reportó pruebas manuales de navegación y captura en tablet y ejecución de typecheck/build; consultar el PR para la verificación ejecutada en este corte. Ninguna de esas pruebas sustituye la validación de operación.
