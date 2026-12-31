@@ -1,0 +1,114 @@
+categoria,nombre,alias,unidad,minimo,objetivo,proveedor
+Abarrotes,Aceite,,litro,,,
+Abarrotes,Arroz,,kg,,,
+Abarrotes,Azúcar,,kg,,,
+Abarrotes,Café,,kg,,,
+Abarrotes,Carnation,,lata,,,
+Abarrotes,Chicharrón duro,,kg,,,
+Abarrotes,Chocolate líquido,,litro,,,
+Abarrotes,Crema para café,,pieza,,,
+Abarrotes,Desinfectante para lechuga,,pieza,,,
+Abarrotes,Jamaica,,kg,,,
+Abarrotes,Knorr Suiza,,pieza,,,
+Abarrotes,Knorr tomate,,pieza,,,
+Abarrotes,Maizena,,kg,,,
+Abarrotes,Sal,,kg,,,
+Abarrotes,Splenda o similar,,pieza,,,
+Abarrotes,Vainilla,,pieza,,,
+Abarrotes,Vinagre blanco,,litro,,,
+Bases,Sope 60 g,,pieza,,,Sopes Mercado Bonanza
+Bases,Tortilla 14 amarilla delgada,Tortilla taco (exclusiva tacos de papa),kg,,,Tortillería La Fe en Dios
+Bases,Tortilla 16 amarilla delgada,Tortilla enchilada,kg,,,Tortillería La Fe en Dios
+Bases,Tostada,,pieza,,,Tostadas Montoya
+Curtidos,Chile jalapeño,,kg,,,Delencur Curtidos
+Curtidos,Cueritos,,kg,,,Delencur Curtidos
+Curtidos,Manitas,,kg,,,Delencur Curtidos
+Curtidos,Zanahoria curtida,,kg,,,Delencur Curtidos
+Desechables de servicio,Bolsa camiseta azul,,paquete,,,Jaguar del Centro
+Desechables de servicio,Bolsa camiseta naranja,,paquete,,,Jaguar del Centro
+Desechables de servicio,Bolsa camiseta rosa,,paquete,,,Jaguar del Centro
+Desechables de servicio,Bolsa camiseta verde,,paquete,,,Jaguar del Centro
+Desechables de servicio,Bolsa negra 60x90 (bote chico),,paquete,,,Jaguar del Centro
+Desechables de servicio,Bolsa negra 70+30x120 (bote grande),,paquete,,,Jaguar del Centro
+Desechables de servicio,Cuchara desechable,,paquete,,,Jaguar del Centro
+Desechables de servicio,Grapas,,caja,,,Jaguar del Centro
+Desechables de servicio,Plumón/plumas,,pieza,,,Jaguar del Centro
+Desechables de servicio,Tenedor desechable,,paquete,,,Jaguar del Centro
+Empaque para llevar,Bolsa cocina 18x25,,paquete,,,Jaguar del Centro
+Empaque para llevar,Bolsas destraza #14,,paquete,,,Jaguar del Centro
+Empaque para llevar,Bolsas mini servicio 8x10,,paquete,,,Jaguar del Centro
+Empaque para llevar,Bolsas salsera 10x25,,paquete,,,Jaguar del Centro
+Empaque para llevar,Bolsas vaso litro 25x35,,paquete,,,Jaguar del Centro
+Empaque para llevar,Bolsa tostada 15x25,,paquete,,,Jaguar del Centro
+Empaque para llevar,Charola Reyma 8x8,,paquete,,,Jaguar del Centro
+Empaque para llevar,Charola Reyma hamburguesa,,paquete,,,Jaguar del Centro
+Empaque para llevar,Emplaye,,rollo,,,Jaguar del Centro
+Empaque para llevar,Tapa vaso litro térmico Reyma,,paquete,,,Jaguar del Centro
+Empaque para llevar,Vaso litro térmico Reyma,,paquete,,,Jaguar del Centro
+Empaque para llevar,Vaso medio térmico Reyma,,paquete,,,Jaguar del Centro
+Empaque para llevar,Vaso y tapa #0,,paquete,,,Jaguar del Centro
+Especias,Canela,,kg,,,
+Especias,Clavo,,kg,,,
+Especias,Comino,,kg,,,
+Especias,Laurel,,kg,,,
+Especias,Orégano,,kg,,,
+Especias,Pimienta negra,,kg,,,
+Fríos,Cerdo,Pierna combo,pieza,,,Cafira
+Fríos,Crema Alpura,,pieza,,,Alpura
+Fríos,Hielo,,bolsa,,,
+Fríos,Manteca,"Manteca — cubeta 15 kg, pedir al quedar 1/4 (revisión visual)",cubeta,,,Cafira
+Fríos,Pay,,pieza,,,
+Fríos,Pollo,,kg,,,Distribuidora Roca
+Fríos,Prensado,Chicharrón prensado en cubos — presentación y mínimo pendientes,kg,,,Cafira
+Fríos,Queso rallado,,kg,,,
+Fríos,Queso sierra,,kg,,,
+Insumos crudos,Cal,,g,500.000,,
+Insumos crudos,Hueso tuetanero de cerdo,,kg,5.000,,Cafira
+Insumos crudos,Maíz cocido,,bowl,1.000,,
+Insumos crudos,Maíz pozolero crudo,,kg,12.000,,
+Limpieza,Atomizadores,,pieza,,,
+Limpieza,Cloro,,litro,,,
+Limpieza,Destapacaños,,pieza,,,
+Limpieza,Esponja para limpiar,,pieza,,,
+Limpieza,Estropajo,,pieza,,,
+Limpieza,Fibra metal,,pieza,,,
+Limpieza,Jabón líquido manos,,pieza,,,
+Limpieza,Jabón trastes,,pieza,,,
+Limpieza,Mata tecuejos,,pieza,,,
+Limpieza,Pinol,,litro,,,
+Limpieza,Raid,,pieza,,,
+Limpieza,Vinagre blanco industrial,,litro,,,
+Protección y herramientas,Guantes baño,,par,,,
+Protección y herramientas,Guantes cocina,,par,,,
+Protección y herramientas,Lijas,,pieza,,,
+Refresco,Agua mineral 355,,lata,,,
+Refresco,Coca regular 355,,lata,,,
+Refresco,Coca zero 355,,lata,,,
+Refresco,Sprite 355,,lata,,,
+Varios,Abrelatas,,pieza,,,
+Varios,Afilador,,pieza,,,
+Varios,Cofias,,paquete,,,
+Varios,Cubrebocas,,paquete,,,
+Varios,Guantes para cosas calientes,,par,,,
+Varios,Guantes para trabajo,,par,,,
+Varios,Papel de baño,,rollo,,,
+Varios,Pelapapas,,pieza,,,
+Varios,Sanitas,,pieza,,,
+Varios,Servilletas,,paquete,,,
+Verdura,Ajo,,kg,,,Mario's Fruits
+Verdura,Cebolla,,kg,,,Mario's Fruits
+Verdura,Chile ancho seco,,kg,,,Mario's Fruits
+Verdura,Chile de árbol,,kg,,,Mario's Fruits
+Verdura,Chile guajillo,,kg,,,Mario's Fruits
+Verdura,Chile serrano,,kg,,,Mario's Fruits
+Verdura,Cilantro,,kg,,,Mario's Fruits
+Verdura,Frijol,,kg,,,Mario's Fruits
+Verdura,Jitomate,,kg,,,Mario's Fruits
+Verdura,Lechuga,,pieza,,,Mario's Fruits
+Verdura,Limón,,kg,,,Mario's Fruits
+Verdura,Maíz blanco,,kg,,,Mario's Fruits
+Verdura,Papa,,kg,,,Mario's Fruits
+Verdura,Poblano,,kg,,,Mario's Fruits
+Verdura,Rábano,,kg,,,Mario's Fruits
+Verdura,Tomatillo,,kg,,,Mario's Fruits
+Verdura,Zanahoria,,kg,,,Mario's Fruits

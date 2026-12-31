@@ -12,6 +12,8 @@ const CajaView = () => import('../views/CajaView.vue')
 const KDSView = () => import('../views/KDSView.vue')
 const KDSManager = () => import('../views/KDSManager.vue')
 const AdminView = () => import('../views/AdminView.vue')
+const InventarioView = () => import('../views/InventarioView.vue')
+const ListaCompraView = () => import('../views/ListaCompraView.vue')
 const ComprasView = () => import('../views/ComprasView.vue')
 const RegistroRapidoView = () => import('../views/RegistroRapidoView.vue')
 
@@ -43,6 +45,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/kds-manager', name: 'kds-manager', component: KDSManager, meta: { requiresAuth: true, modulo: 'cocina' } },
   { path: '/admin-hub', name: 'admin-hub', component: AdminHub, meta: { requiresAuth: true, roles: ['administrador'] } },
   { path: '/admin', name: 'admin', component: AdminView, meta: { requiresAuth: true, roles: ['administrador'] } },
+  { path: '/inventario', name: 'inventario', component: InventarioView, meta: { requiresAuth: true, roles: ['compras', 'administrador'] } },
+  { path: '/inventario/compras', name: 'inventario-compras', component: ListaCompraView, meta: { requiresAuth: true, roles: ['compras', 'administrador'] } },
   { path: '/compras', name: 'compras', component: ComprasView, meta: { requiresAuth: true, roles: ['compras', 'administrador'] } },
   { path: '/rapido', name: 'registro-rapido', component: RegistroRapidoView, meta: { requiresAuth: true, roles: ['compras', 'administrador', 'cajero'] } },
   { path: '/kds', name: 'kds', component: KDSView, meta: { public: true } },

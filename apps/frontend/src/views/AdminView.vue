@@ -97,6 +97,7 @@ import UsuariosSection from '@/components/admin/sections/UsuariosSection.vue'
 import ConfiguracionSection from '@/components/admin/sections/ConfiguracionSection.vue'
 import TurnosSection from '@/components/admin/sections/TurnosSection.vue'
 import RecursosHumanosSection from '@/components/admin/sections/RecursosHumanosSection.vue'
+import InventarioArticulosSection from '@/components/admin/sections/InventarioArticulosSection.vue'
 
 // Modales y Formas
 import AdminModals from '@/components/AdminModals.vue'
@@ -152,6 +153,11 @@ const sections: Record<string, { name: string, subtitle: string, component: any 
     name: 'Menú', 
     subtitle: 'Administra tus platillos, precios y categorías.',
     component: PlatillosSection 
+  },
+  inventario: {
+    name: 'Inventario',
+    subtitle: 'Catálogo, categorías y mínimos usados en el conteo.',
+    component: InventarioArticulosSection
   },
   usuarios: {
     name: 'Equipo',
