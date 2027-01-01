@@ -45,10 +45,10 @@ const routes: RouteRecordRaw[] = [
   { path: '/kds-manager', name: 'kds-manager', component: KDSManager, meta: { requiresAuth: true, modulo: 'cocina' } },
   { path: '/admin-hub', name: 'admin-hub', component: AdminHub, meta: { requiresAuth: true, roles: ['administrador'] } },
   { path: '/admin', name: 'admin', component: AdminView, meta: { requiresAuth: true, roles: ['administrador'] } },
-  { path: '/inventario', name: 'inventario', component: InventarioView, meta: { requiresAuth: true, roles: ['compras', 'administrador'] } },
-  { path: '/inventario/compras', name: 'inventario-compras', component: ListaCompraView, meta: { requiresAuth: true, roles: ['compras', 'administrador'] } },
-  { path: '/compras', name: 'compras', component: ComprasView, meta: { requiresAuth: true, roles: ['compras', 'administrador'] } },
-  { path: '/rapido', name: 'registro-rapido', component: RegistroRapidoView, meta: { requiresAuth: true, roles: ['compras', 'administrador', 'cajero'] } },
+  { path: '/inventario', name: 'inventario', component: InventarioView, meta: { requiresAuth: true, modulo: 'inventario' } },
+  { path: '/inventario/compras', name: 'inventario-compras', component: ListaCompraView, meta: { requiresAuth: true, modulo: 'lista_compras' } },
+  { path: '/compras', name: 'compras', component: ComprasView, meta: { requiresAuth: true, modulo: 'compras' } },
+  { path: '/rapido', name: 'registro-rapido', component: RegistroRapidoView, meta: { requiresAuth: true, modulo: 'compras', roles: ['cajero'] } },
   { path: '/kds', name: 'kds', component: KDSView, meta: { public: true } },
   { path: '/admin-login', name: 'admin-login', component: AdminLogin, meta: { public: true } },
   { path: '/checkin', name: 'checkin', component: ClockInView, meta: { public: true } },
@@ -73,9 +73,13 @@ router.beforeEach(async (to) => {
   // de red; la sesión se conserva para reintentar al recuperar la conexión.
   if (to.meta.requiresAuth && !auth.user) return false
 
-  const denegado = to.meta.modulo
-    ? !auth.tieneAcceso(to.meta.modulo as Modulo)
-    : Boolean(to.meta.roles && auth.role && Array.isArray(to.meta.roles) && !(to.meta.roles as string[]).includes(auth.role))
+  // Algunas rutas (p. ej. /rapido) las usa tanto quien tiene el módulo
+  // activado como un rol fijo (cajero); basta con pasar cualquiera de los dos.
+  const pasaModulo = to.meta.modulo ? auth.tieneAcceso(to.meta.modulo as Modulo) : false
+  const pasaRoles = Boolean(
+    to.meta.roles && auth.role && Array.isArray(to.meta.roles) && (to.meta.roles as string[]).includes(auth.role),
+  )
+  const denegado = (to.meta.modulo || to.meta.roles) && !pasaModulo && !pasaRoles
 
   if (denegado) {
     // fallback por rol — 'personal-hub' para staff: un módulo revocado no

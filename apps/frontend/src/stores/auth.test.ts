@@ -18,7 +18,7 @@ const { useAuthStore } = await import('./auth')
 
 const usuario: Usuario = {
   id: 1, nombre: 'Ana', rol: 'mesero', activo: true, sucursal_id: 1,
-  puede_meseros: true, puede_cocina: true, puede_caja: false,
+  puede_meseros: true, puede_cocina: true, puede_caja: false, puede_compras: false, puede_inventario: false, puede_lista_compras: false,
 }
 
 beforeEach(() => {

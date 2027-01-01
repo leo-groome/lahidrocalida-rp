@@ -27,6 +27,7 @@ def test_lecturas_gastos_permitidas_a_operadores(client, seed, rol):
     usuario = seed["usuario"]
     usuario.rol = rol
     usuario.puede_caja = rol == "cajero"
+    usuario.puede_compras = rol == "compras"
     assert client.get("/gastos/").status_code == 200
     assert client.get("/gastos/proveedores").status_code == 200
 
@@ -83,5 +84,6 @@ def test_caja_no_lee_ni_modifica_nomina(client, db_session, seed, tmp_path):
     resumen = client.get("/gastos/analiticas/resumen").json()
     assert resumen["total_gastado"] == 100
     usuario.rol = "compras"
+    usuario.puede_compras = True
     assert client.get(f"/gastos/{nomina.id}").status_code == 200
     assert client.get("/gastos/analiticas/resumen").json()["total_gastado"] == 600

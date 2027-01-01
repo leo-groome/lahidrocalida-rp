@@ -23,7 +23,13 @@ from app.models import (
 )
 
 router = APIRouter(prefix="/inventario", tags=["inventario"])
-lector = require_roles("administrador", "compras")
+# Categorías/artículos y el flujo de conteo (iniciar, registrar, cerrar):
+# módulo "inventario".
+lector = require_roles("administrador", "inventario")
+escritor = require_roles("administrador", "inventario")
+# Ver los conteos ya hechos (lo que usa la lista de compra) no requiere poder
+# contar: también lo puede leer quien solo tiene el módulo "lista_compras".
+lector_conteos = require_roles("administrador", "inventario", "lista_compras")
 admin = require_roles("administrador")
 
 
@@ -239,7 +245,7 @@ def editar_articulo(
 
 
 @router.post("/conteos")
-def iniciar(data: NuevaSesion, db: Session = Depends(get_db), user: Usuario = Depends(lector)):
+def iniciar(data: NuevaSesion, db: Session = Depends(get_db), user: Usuario = Depends(escritor)):
     sid = sucursal(user)
     key = str(data.client_request_id)
     c = db.query(InventarioConteo).filter_by(sucursal_id=sid, client_request_id=key).first()
@@ -267,7 +273,7 @@ def buscar_conteo(db, sid, conteo_id, bloquear=False):
 
 
 @router.get("/conteos")
-def conteos(db: Session = Depends(get_db), user: Usuario = Depends(lector)):
+def conteos(db: Session = Depends(get_db), user: Usuario = Depends(lector_conteos)):
     return [
         {"id": c.id, "fecha": c.fecha, "cerrado": c.cerrado, "usuario_id": c.usuario_id}
         for c in db.query(InventarioConteo)
@@ -278,7 +284,7 @@ def conteos(db: Session = Depends(get_db), user: Usuario = Depends(lector)):
 
 
 @router.get("/conteos/{conteo_id}")
-def detalle(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(lector)):
+def detalle(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(lector_conteos)):
     sid = sucursal(user)
     c = buscar_conteo(db, sid, conteo_id)
     lecturas = (
@@ -344,7 +350,7 @@ def detalle(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depen
 
 @router.post("/conteos/{conteo_id}/lecturas")
 def registrar(
-    conteo_id: int, data: Lectura, db: Session = Depends(get_db), user: Usuario = Depends(lector)
+    conteo_id: int, data: Lectura, db: Session = Depends(get_db), user: Usuario = Depends(escritor)
 ):
     sid = sucursal(user)
     c = buscar_conteo(db, sid, conteo_id, bloquear=True)
@@ -383,7 +389,7 @@ def registrar(
 
 
 @router.post("/conteos/{conteo_id}/cerrar")
-def cerrar(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(lector)):
+def cerrar(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(escritor)):
     c = buscar_conteo(db, sucursal(user), conteo_id, bloquear=True)
     c.cerrado = True
     db.commit()

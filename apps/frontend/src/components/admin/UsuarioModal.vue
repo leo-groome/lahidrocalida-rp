@@ -168,11 +168,17 @@ const form = reactive({
   puede_cocina: props.usuario?.puede_cocina ?? false,
   puede_meseros: props.usuario?.puede_meseros ?? false,
   puede_caja: props.usuario?.puede_caja ?? false,
+  puede_compras: props.usuario?.puede_compras ?? false,
+  puede_inventario: props.usuario?.puede_inventario ?? false,
+  puede_lista_compras: props.usuario?.puede_lista_compras ?? false,
 })
 const modulosAdicionales = [
   { key: 'puede_cocina' as const, label: 'Cocina' },
   { key: 'puede_meseros' as const, label: 'Meseros' },
   { key: 'puede_caja' as const, label: 'Caja' },
+  { key: 'puede_compras' as const, label: 'Compras (registrar gastos)' },
+  { key: 'puede_inventario' as const, label: 'Inventario (contar existencias)' },
+  { key: 'puede_lista_compras' as const, label: 'Lista de compra' },
 ]
 const pago = reactive<{ tarifa_hora: number | null; tarifa_hora_extra: number | null; horas_jornada: number; base_semanal: number | null; base_diaria: number | null }>({
   tarifa_hora: null, tarifa_hora_extra: null, horas_jornada: 8, base_semanal: null, base_diaria: null,
@@ -254,6 +260,9 @@ function guardar() {
   if (!u || form.puede_cocina !== (u.puede_cocina ?? false)) data.puede_cocina = form.puede_cocina
   if (!u || form.puede_meseros !== (u.puede_meseros ?? false)) data.puede_meseros = form.puede_meseros
   if (!u || form.puede_caja !== (u.puede_caja ?? false)) data.puede_caja = form.puede_caja
+  if (!u || form.puede_compras !== (u.puede_compras ?? false)) data.puede_compras = form.puede_compras
+  if (!u || form.puede_inventario !== (u.puede_inventario ?? false)) data.puede_inventario = form.puede_inventario
+  if (!u || form.puede_lista_compras !== (u.puede_lista_compras ?? false)) data.puede_lista_compras = form.puede_lista_compras
   if (form.pin.trim()) data.pin = form.pin.trim()
 
   let pagoPayload = null

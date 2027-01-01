@@ -30,6 +30,9 @@ _FLAGS_MODULO = {
     "puede_cocina": "cocina",
     "puede_meseros": "mesero",
     "puede_caja": "cajero",
+    "puede_compras": "compras",
+    "puede_inventario": "inventario",
+    "puede_lista_compras": "lista_compras",
 }
 
 
