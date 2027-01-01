@@ -36,7 +36,7 @@ describe('navegación entre módulos', () => {
     'conserva sesión y permisos verificados ante error temporal', async (error) => {
       const auth = useAuthStore()
       auth.token = 'jwt'
-      auth.user = { id: 1, nombre: 'Ana', rol: 'mesero', activo: true, sucursal_id: 1, puede_cocina: true, puede_meseros: true, puede_caja: false }
+      auth.user = { id: 1, nombre: 'Ana', rol: 'mesero', activo: true, sucursal_id: 1, puede_cocina: true, puede_meseros: true, puede_caja: false, puede_compras: false, puede_inventario: false, puede_lista_compras: false }
       vi.mocked(api.get).mockRejectedValueOnce(error)
       expect(await state.guard!(to)).toBe(true)
       expect(auth.token).toBe('jwt')
@@ -46,7 +46,7 @@ describe('navegación entre módulos', () => {
   it('deniega el módulo revocado por el servidor', async () => {
     const auth = useAuthStore()
     auth.token = 'jwt'
-    auth.user = { id: 1, nombre: 'Ana', rol: 'mesero', activo: true, sucursal_id: 1, puede_cocina: true, puede_meseros: true, puede_caja: false }
+    auth.user = { id: 1, nombre: 'Ana', rol: 'mesero', activo: true, sucursal_id: 1, puede_cocina: true, puede_meseros: true, puede_caja: false, puede_compras: false, puede_inventario: false, puede_lista_compras: false }
     vi.mocked(api.get).mockResolvedValueOnce({ data: { ...auth.user, puede_cocina: false } })
     expect(await state.guard!(to)).toEqual({ name: 'personal-hub' })
   })

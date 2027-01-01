@@ -34,7 +34,8 @@
         <h2 class="text-lg font-black text-amber-900">Acceso no configurado</h2>
         <p class="mt-2 text-sm text-amber-700">
           Tu cuenta todavía no tiene ningún módulo habilitado. Pide a un administrador que te dé
-          acceso a Cocina, Meseros o Caja desde la sección de Usuarios.
+          acceso a Cocina, Meseros, Caja, Compras, Inventario o Lista de compra desde la sección
+          de Usuarios.
         </p>
       </div>
     </section>
@@ -60,6 +61,9 @@ interface Area {
 }
 
 const todasLasAreas: Area[] = [
+  { name: 'registro-rapido', modulo: 'compras', title: 'Compras', description: 'Registrar gastos y compras.', icon: ShoppingCart },
+  { name: 'inventario', modulo: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: Package },
+  { name: 'inventario-compras', modulo: 'lista_compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ClipboardList },
   { name: 'mesero', modulo: 'mesero', title: 'Mesero', description: 'Tomar pedidos y dar seguimiento a las mesas.', icon: UtensilsCrossed },
   { name: 'caja', modulo: 'caja', title: 'Caja', description: 'Cobrar pedidos, gestionar turnos y revisar el corte.', icon: ReceiptText },
   { name: 'kds-manager', modulo: 'cocina', title: 'Cocina', description: 'Preparar y entregar los pedidos de cocina.', icon: ChefHat },
@@ -67,11 +71,6 @@ const todasLasAreas: Area[] = [
 
 const areasDisponibles = computed(() => {
   const areas = todasLasAreas.filter(area => area.modulo && auth.tieneAcceso(area.modulo))
-  if (auth.role === 'compras') {
-    areas.unshift({ name: 'inventario-compras', title: 'Lista de compra', description: 'Qué pedir según el último conteo, por proveedor.', icon: ClipboardList })
-    areas.unshift({ name: 'inventario', title: 'Inventario', description: 'Contar existencias por categoría.', icon: Package })
-    areas.unshift({ name: 'registro-rapido', title: 'Compras', description: 'Registrar gastos y compras.', icon: ShoppingCart })
-  }
   return areas
 })
 

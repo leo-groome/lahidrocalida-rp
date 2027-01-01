@@ -34,6 +34,9 @@ class UsuarioBase(BaseModel):
     puede_cocina: bool = False
     puede_meseros: bool = False
     puede_caja: bool = False
+    puede_compras: bool = False
+    puede_inventario: bool = False
+    puede_lista_compras: bool = False
 
 
 class UsuarioCreate(UsuarioBase):
@@ -49,6 +52,9 @@ class UsuarioUpdate(BaseModel):
     puede_cocina: Optional[bool] = None
     puede_meseros: Optional[bool] = None
     puede_caja: Optional[bool] = None
+    puede_compras: Optional[bool] = None
+    puede_inventario: Optional[bool] = None
+    puede_lista_compras: Optional[bool] = None
 
 
 class UsuarioResponse(UsuarioBase):

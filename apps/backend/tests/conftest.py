@@ -204,9 +204,12 @@ def como_rol(client, seed):
     """
 
     def _como(rol: str, **campos) -> TestClient:
-        flag = {"cajero": "puede_caja", "cocina": "puede_cocina", "mesero": "puede_meseros"}.get(
-            rol
-        )
+        flag = {
+            "cajero": "puede_caja",
+            "cocina": "puede_cocina",
+            "mesero": "puede_meseros",
+            "compras": "puede_compras",
+        }.get(rol)
         if flag:
             campos.setdefault(flag, True)
         usuario = Usuario(

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.cache import catalogos_cache
 from app.db.session import get_db
-from app.deps import require_roles
+from app.deps import accesos_efectivos, require_roles
 from app.models import (
     Articulo,
     CategoriaArticulo,
@@ -566,7 +566,9 @@ def create_gasto(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
-    if data.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+    if data.tipo_gasto == "nomina" and not (
+        accesos_efectivos(current_user) & {"administrador", "compras"}
+    ):
         raise HTTPException(status_code=403, detail="No tienes acceso a nómina")
     fingerprint = hashlib.sha256(
         json.dumps(
@@ -1008,7 +1010,9 @@ def get_gasto(
     )
     if not gasto:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
-    if gasto.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+    if gasto.tipo_gasto == "nomina" and not (
+        accesos_efectivos(current_user) & {"administrador", "compras"}
+    ):
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
     if current_user.rol != "administrador" and gasto.sucursal_id != current_user.sucursal_id:
@@ -1024,13 +1028,17 @@ def update_gasto(
     current_user: Usuario = Depends(require_roles("administrador", "compras", "cajero")),
 ):
     _validate_gasto_inputs(data)
-    if data.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+    if data.tipo_gasto == "nomina" and not (
+        accesos_efectivos(current_user) & {"administrador", "compras"}
+    ):
         raise HTTPException(status_code=403, detail="No tienes acceso a nómina")
 
     gasto = db.query(Gasto).filter(Gasto.id == gasto_id).first()
     if not gasto:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
-    if gasto.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+    if gasto.tipo_gasto == "nomina" and not (
+        accesos_efectivos(current_user) & {"administrador", "compras"}
+    ):
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
     if current_user.rol != "administrador" and gasto.sucursal_id != current_user.sucursal_id:
@@ -1098,7 +1106,9 @@ async def delete_gasto(
     )
     if not gasto:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
-    if gasto.tipo_gasto == "nomina" and current_user.rol not in ("administrador", "compras"):
+    if gasto.tipo_gasto == "nomina" and not (
+        accesos_efectivos(current_user) & {"administrador", "compras"}
+    ):
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
     if current_user.rol != "administrador" and gasto.sucursal_id != current_user.sucursal_id:

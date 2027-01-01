@@ -31,6 +31,9 @@ export interface Usuario {
   puede_cocina: boolean
   puede_meseros: boolean
   puede_caja: boolean
+  puede_compras: boolean
+  puede_inventario: boolean
+  puede_lista_compras: boolean
 }
 
 interface State {
