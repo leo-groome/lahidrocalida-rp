@@ -61,6 +61,12 @@ class Usuario(Base):
     puede_cocina = Column(Boolean, nullable=False, default=False)
     puede_meseros = Column(Boolean, nullable=False, default=False)
     puede_caja = Column(Boolean, nullable=False, default=False)
+    # Compras (gastos), inventario (conteos) y lista de compra son permisos
+    # independientes entre sí: alguien puede ver la lista de compra sin poder
+    # contar, o registrar gastos sin tocar inventario.
+    puede_compras = Column(Boolean, nullable=False, default=False)
+    puede_inventario = Column(Boolean, nullable=False, default=False)
+    puede_lista_compras = Column(Boolean, nullable=False, default=False)
 
     # Relaciones
     sucursal = relationship("Sucursal", back_populates="usuarios")

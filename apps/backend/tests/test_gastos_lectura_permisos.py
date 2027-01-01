@@ -27,6 +27,7 @@ def test_lecturas_gastos_permitidas_a_operadores(client, seed, rol):
     usuario = seed["usuario"]
     usuario.rol = rol
     usuario.puede_caja = rol == "cajero"
+    usuario.puede_compras = rol == "compras"
     assert client.get("/gastos/").status_code == 200
     assert client.get("/gastos/proveedores").status_code == 200
 
@@ -36,6 +37,29 @@ def test_acceso_caja_adicional_da_permiso(client, seed):
     assert client.get("/gastos/").status_code == 200
     seed["usuario"].puede_caja = False
     assert client.get("/gastos/").status_code == 403
+
+
+def test_revocar_puede_compras_revoca_nomina_aunque_el_rol_siga_siendo_compras(client, seed):
+    """El rol 'compras' sin flag no debe colarse por el chequeo de nómina.
+
+    Antes de VAL-289 el acceso a nómina se comparaba contra `current_user.rol`
+    directamente; con flags independientes eso queda desactualizado en cuanto
+    se revoca `puede_compras` sin cambiar el rol (p. ej. alguien que conserva
+    el rol histórico 'compras' pero hoy solo opera caja).
+    """
+    usuario = seed["usuario"]
+    usuario.rol = "compras"
+    usuario.puede_compras = False
+    usuario.puede_caja = True
+    r = client.post(
+        "/gastos/",
+        json={
+            "tipo_gasto": "nomina",
+            "metodo_pago": "efectivo",
+            "nomina_detalles": [{"usuario_id": usuario.id, "monto": 1}],
+        },
+    )
+    assert r.status_code == 403
 
 
 def test_caja_no_lee_ni_modifica_nomina(client, db_session, seed, tmp_path):
@@ -83,5 +107,6 @@ def test_caja_no_lee_ni_modifica_nomina(client, db_session, seed, tmp_path):
     resumen = client.get("/gastos/analiticas/resumen").json()
     assert resumen["total_gastado"] == 100
     usuario.rol = "compras"
+    usuario.puede_compras = True
     assert client.get(f"/gastos/{nomina.id}").status_code == 200
     assert client.get("/gastos/analiticas/resumen").json()["total_gastado"] == 600
