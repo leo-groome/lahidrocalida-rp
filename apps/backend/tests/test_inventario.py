@@ -167,3 +167,29 @@ def test_lista_no_cruza_sucursales(client, db_session, seed):
     db_session.commit()
     assert client.get("/inventario/lista-compra").json() is None
     assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 404
+
+
+def test_referencia_es_del_conteo_cerrado_anterior(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Referencia"}).json()
+    articulo = client.post(
+        "/inventario/articulos",
+        json={"nombre": "Leche", "categoria_id": categoria["id"], "unidad": "lt"},
+    ).json()
+    primero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    client.post(
+        f"/inventario/conteos/{primero}/lecturas",
+        json={"client_request_id": key(), "articulo_id": articulo["id"], "cantidad": 0},
+    )
+    client.post(f"/inventario/conteos/{primero}/cerrar")
+    segundo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    detalle = client.get(f"/inventario/conteos/{segundo}").json()["articulos"][0]
+    assert detalle["lectura"] is None
+    assert float(detalle["lectura_anterior"]["cantidad"]) == 0
+    client.post(f"/inventario/conteos/{segundo}/cerrar")
+    tercero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert (
+        client.get(f"/inventario/conteos/{tercero}").json()["articulos"][0]["lectura_anterior"]
+        is None
+    )

@@ -360,10 +360,20 @@ def detalle(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depen
         .order_by(InventarioArticulo.nombre)
         .all()
     )
+    conteo_anterior = (
+        db.query(InventarioConteo.id)
+        .filter(
+            InventarioConteo.sucursal_id == sid,
+            InventarioConteo.cerrado.is_(True),
+            InventarioConteo.id < c.id,
+        )
+        .order_by(InventarioConteo.id.desc())
+        .limit(1)
+        .scalar()
+    )
     anteriores_ids = (
         db.query(func.max(InventarioLectura.id))
-        .join(InventarioConteo, InventarioConteo.id == InventarioLectura.conteo_id)
-        .filter(InventarioConteo.sucursal_id == sid, InventarioLectura.fecha < c.fecha)
+        .filter(InventarioLectura.conteo_id == conteo_anterior)
         .group_by(InventarioLectura.inventario_articulo_id)
     )
     anteriores = {

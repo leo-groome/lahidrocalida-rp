@@ -138,8 +138,8 @@ const ETIQUETA_ESTADO: Record<string, string> = {
 const antesTexto = computed(() => {
   const anterior = props.articulo.lectura_anterior
   if (!anterior) return null
-  if (anterior.cantidad) return `Antes: ${anterior.cantidad} ${anterior.unidad}`
-  if (anterior.estado) return `Antes: ${ETIQUETA_ESTADO[anterior.estado] ?? anterior.estado}`
+  if (anterior.cantidad) return `Conteo anterior: ${anterior.cantidad} ${anterior.unidad}`
+  if (anterior.estado) return `Conteo anterior: ${ETIQUETA_ESTADO[anterior.estado] ?? anterior.estado}`
   return null
 })
 
