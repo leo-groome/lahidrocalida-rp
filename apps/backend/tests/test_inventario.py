@@ -106,3 +106,182 @@ def test_nombre_de_articulo_no_se_duplica(client, db_session, seed):
     assert client.post("/inventario/articulos", json=item).status_code == 201
     repetido = client.post("/inventario/articulos", json={**item, "nombre": "CEBOLLA"})
     assert repetido.status_code == 409
+
+
+def test_lista_publicada_estable_y_permiso_independiente(client, db_session, seed):
+    usuario = seed["usuario"]
+    usuario.rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Prueba"}).json()
+    config = {
+        "nombre": "Leche",
+        "categoria_id": categoria["id"],
+        "unidad": "lt",
+        "minimo": 2,
+        "objetivo": 5,
+    }
+    item = client.post("/inventario/articulos", json=config).json()
+    assert client.get("/inventario/lista-compra").json() is None
+    conteo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert (
+        client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"] == conteo
+    )
+    assert (
+        client.post(
+            f"/inventario/conteos/{conteo}/lecturas",
+            json={"client_request_id": key(), "articulo_id": item["id"], "cantidad": 1},
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 200
+    lista = client.get("/inventario/lista-compra").json()
+    assert float(lista["articulos"][0]["cantidad_sugerida"]) == 4
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 200
+    assert (
+        client.put(
+            f"/inventario/articulos/{item['id']}",
+            json={**config, "nombre": "Otro", "activo": False},
+        ).status_code
+        == 200
+    )
+    siguiente = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert siguiente != conteo
+    usuario.rol = "mesero"
+    usuario.puede_lista_compras = True
+    db_session.commit()
+    assert client.get("/inventario/lista-compra").json() == lista
+    usuario.puede_lista_compras = False
+    db_session.commit()
+    assert client.get("/inventario/lista-compra").status_code == 403
+
+
+def test_lista_no_cruza_sucursales(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    conteo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 200
+    otra = Sucursal(nombre="Otra sucursal")
+    db_session.add(otra)
+    db_session.commit()
+    seed["usuario"].sucursal_id = otra.id
+    db_session.commit()
+    assert client.get("/inventario/lista-compra").json() is None
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 404
+
+
+def test_referencia_es_del_conteo_cerrado_anterior(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Referencia"}).json()
+    articulo = client.post(
+        "/inventario/articulos",
+        json={"nombre": "Leche", "categoria_id": categoria["id"], "unidad": "lt"},
+    ).json()
+    primero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    client.post(
+        f"/inventario/conteos/{primero}/lecturas",
+        json={"client_request_id": key(), "articulo_id": articulo["id"], "cantidad": 0},
+    )
+    client.post(f"/inventario/conteos/{primero}/cerrar")
+    segundo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    detalle = client.get(f"/inventario/conteos/{segundo}").json()["articulos"][0]
+    assert detalle["lectura"] is None
+    assert float(detalle["lectura_anterior"]["cantidad"]) == 0
+    client.post(f"/inventario/conteos/{segundo}/cerrar")
+    tercero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert (
+        client.get(f"/inventario/conteos/{tercero}").json()["articulos"][0]["lectura_anterior"]
+        is None
+    )
+
+
+def test_conteos_concurrentes_postgresql(db_engine, seed):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import pytest
+    from sqlalchemy.orm import Session
+
+    from app.models import InventarioConteo, InventarioListaCompra
+    from app.routers.inventario import NuevaSesion, cerrar, iniciar
+
+    if db_engine.dialect.name != "postgresql":
+        pytest.skip("Requiere bloqueos de PostgreSQL")
+    user_id = seed["usuario"].id
+    sid = seed["sucursal"].id
+    barrier = Barrier(2)
+
+    def iniciar_concurrente(_):
+        with Session(db_engine) as db:
+            user = db.get(Usuario, user_id)
+            barrier.wait(timeout=10)
+            return iniciar(NuevaSesion(client_request_id=uuid4()), db, user)["id"]
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        ids = list(executor.map(iniciar_concurrente, range(2)))
+    assert ids[0] == ids[1]
+    with Session(db_engine) as db:
+        assert db.query(InventarioConteo).filter_by(sucursal_id=sid, cerrado=False).count() == 1
+    barrier = Barrier(2)
+
+    def cerrar_concurrente(_):
+        with Session(db_engine) as db:
+            user = db.get(Usuario, user_id)
+            barrier.wait(timeout=10)
+            return cerrar(ids[0], db, user)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert all(result["cerrado"] for result in executor.map(cerrar_concurrente, range(2)))
+    with Session(db_engine) as db:
+        assert (
+            db.query(InventarioListaCompra).filter_by(sucursal_id=sid, conteo_id=ids[0]).count()
+            == 1
+        )
+
+
+def test_reintento_de_inicio_reutilizado_despues_del_cierre(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    primero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    segundo_request = {"client_request_id": key()}
+    assert client.post("/inventario/conteos", json=segundo_request).json()["id"] == primero
+    assert client.post(f"/inventario/conteos/{primero}/cerrar").status_code == 200
+    repetido = client.post("/inventario/conteos", json=segundo_request).json()
+    assert repetido["id"] == primero and repetido["cerrado"] is True
+    assert len(client.get("/inventario/conteos").json()) == 1
+
+
+def test_referencia_usa_ultimo_cierre_no_ultima_creacion(client, db_session, seed):
+    from app.models import InventarioConteo
+
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Leche"}).json()
+    item = client.post(
+        "/inventario/articulos",
+        json={"nombre": "Leche", "categoria_id": categoria["id"], "unidad": "lt"},
+    ).json()
+    primero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    anterior = InventarioConteo(
+        sucursal_id=seed["sucursal"].id, usuario_id=seed["usuario"].id, client_request_id=key()
+    )
+    db_session.add(anterior)
+    db_session.commit()
+    segundo = anterior.id
+    for conteo, cantidad in ((primero, 1), (segundo, 2)):
+        assert (
+            client.post(
+                f"/inventario/conteos/{conteo}/lecturas",
+                json={"client_request_id": key(), "articulo_id": item["id"], "cantidad": cantidad},
+            ).status_code
+            == 200
+        )
+    assert client.post(f"/inventario/conteos/{segundo}/cerrar").status_code == 200
+    assert client.post(f"/inventario/conteos/{primero}/cerrar").status_code == 200
+    nuevo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    lectura = client.get(f"/inventario/conteos/{nuevo}").json()["articulos"][0]["lectura_anterior"]
+    assert float(lectura["cantidad"]) == 1
+    historico = client.get(f"/inventario/conteos/{segundo}").json()["articulos"][0][
+        "lectura_anterior"
+    ]
+    assert historico is None

@@ -1,4 +1,5 @@
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Column,
@@ -700,6 +701,28 @@ class InventarioConteo(Base):
     client_request_id = Column(String(36), nullable=False)
     fecha = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)
     cerrado = Column(Boolean, nullable=False, default=False, server_default="false")
+
+
+class InventarioInicioSolicitud(Base):
+    __tablename__ = "inventario_inicio_solicitudes"
+    __table_args__ = (
+        UniqueConstraint("sucursal_id", "client_request_id", name="uq_inventario_inicio_solicitud"),
+    )
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    conteo_id = Column(Integer, ForeignKey("inventario_conteos.id"), nullable=False)
+    client_request_id = Column(String(36), nullable=False)
+
+
+class InventarioListaCompra(Base):
+    __tablename__ = "inventario_listas_compra"
+
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False, index=True)
+    conteo_id = Column(Integer, ForeignKey("inventario_conteos.id"), nullable=False, unique=True)
+    fecha = Column(DateTime(timezone=True), nullable=False, default=get_local_datetime)
+    articulos = Column(JSON, nullable=False)
 
 
 class InventarioLectura(Base):
