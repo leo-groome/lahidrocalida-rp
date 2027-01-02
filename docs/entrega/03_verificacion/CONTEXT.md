@@ -1,6 +1,6 @@
 # Verificar en desarrollo
 
-**Entrada.** Diff actual, criterios del ticket y [comandos vigentes](../../../AGENTS.md). Para levantar dev, consulta el [arranque y datos para navegador](../../../README.md#datos-para-pruebas-en-navegador) y [Docker Compose](../../../docker-compose.yml).
+**Entrada.** Diff actual, criterios del ticket y los comandos de check vigentes: [apps/backend/CONTEXT.md](../../../apps/backend/CONTEXT.md) y [apps/frontend/CONTEXT.md](../../../apps/frontend/CONTEXT.md). Para levantar dev, consulta el [arranque y datos para navegador](../../../README.md#datos-para-pruebas-en-navegador) y [Docker Compose](../../../docker-compose.yml).
 
 **Trabajo.**
 

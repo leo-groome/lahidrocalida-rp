@@ -118,10 +118,13 @@ sus valores antes de ejecutar comandos de Compose.
 ### Servicio de impresión (opcional, solo Windows)
 
 ```batch
-cd apps/print-service
-install.bat
-start_service.bat             # escucha en localhost:3001
+cd apps/go-print-service
+make build-windows            # genera go-print-service.exe
+go-print-service.exe install
+net start LaHidrocalidaPrint  # escucha en localhost:3001
 ```
+
+Ver [apps/go-print-service/README.md](apps/go-print-service/README.md) para detalle.
 
 ## Variables de entorno
 
