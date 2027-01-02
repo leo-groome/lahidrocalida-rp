@@ -193,3 +193,47 @@ def test_referencia_es_del_conteo_cerrado_anterior(client, db_session, seed):
         client.get(f"/inventario/conteos/{tercero}").json()["articulos"][0]["lectura_anterior"]
         is None
     )
+
+
+def test_conteos_concurrentes_postgresql(db_engine, seed):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import pytest
+    from sqlalchemy.orm import Session
+
+    from app.models import InventarioConteo, InventarioListaCompra
+    from app.routers.inventario import NuevaSesion, cerrar, iniciar
+
+    if db_engine.dialect.name != "postgresql":
+        pytest.skip("Requiere bloqueos de PostgreSQL")
+    user_id = seed["usuario"].id
+    sid = seed["sucursal"].id
+    barrier = Barrier(2)
+
+    def iniciar_concurrente(_):
+        with Session(db_engine) as db:
+            user = db.get(Usuario, user_id)
+            barrier.wait(timeout=10)
+            return iniciar(NuevaSesion(client_request_id=uuid4()), db, user)["id"]
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        ids = list(executor.map(iniciar_concurrente, range(2)))
+    assert ids[0] == ids[1]
+    with Session(db_engine) as db:
+        assert db.query(InventarioConteo).filter_by(sucursal_id=sid, cerrado=False).count() == 1
+    barrier = Barrier(2)
+
+    def cerrar_concurrente(_):
+        with Session(db_engine) as db:
+            user = db.get(Usuario, user_id)
+            barrier.wait(timeout=10)
+            return cerrar(ids[0], db, user)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert all(result["cerrado"] for result in executor.map(cerrar_concurrente, range(2)))
+    with Session(db_engine) as db:
+        assert (
+            db.query(InventarioListaCompra).filter_by(sucursal_id=sid, conteo_id=ids[0]).count()
+            == 1
+        )
