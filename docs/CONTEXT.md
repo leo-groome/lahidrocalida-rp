@@ -27,5 +27,4 @@ No es una lista completa de contenido — dice qué es cada archivo y si sigue v
 
 - [entrega/CONTEXT.md](entrega/CONTEXT.md) — flujo de entrega de cambios (Pipeline ICM de 4 etapas).
 - [_reference/](_reference/) — factory: reglas de negocio POS, keybinds, modelo de gastos, turnos/caja, CLI de Linear. Contenido estable citado desde los `CONTEXT.md` de cada app.
-- [_archive/](_archive/) — trabajo cerrado, nunca se borra: changelog de turnos/caja, notas sueltas de UI 2026, expediente completo de `compras-uber-mobile`.
-- [evidencias/pwa-revision/](evidencias/pwa-revision/) — capturas antes/después sin narrativa propia; pendiente confirmar con Leo si ya cerró para archivar.
+- [_archive/](_archive/) — trabajo cerrado, nunca se borra: changelog de turnos/caja, notas sueltas de UI 2026, expediente completo de `compras-uber-mobile`, capturas antes/después de `pwa-revision` (confirmado cerrado por Leo, 2027-01-02).
