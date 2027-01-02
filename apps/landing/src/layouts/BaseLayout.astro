@@ -14,7 +14,7 @@ const {
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 
 // Imagen social absoluta (el binario lo sube un humano después)
-const ogImage = 'https://lahidrocalida-landing.vercel.app/og-image.jpg';
+const ogImage = 'https://lahidrocalida.com/og-image.jpg';
 
 // JSON-LD #1 — Restaurant (datos confirmados por el dueño)
 const restaurantSchema = {
@@ -22,17 +22,17 @@ const restaurantSchema = {
   "@type": "Restaurant",
   "name": "La Hidrocálida Pozolería",
   "description": "Pozolería auténtica en Aguascalientes. Pozole verde, blanco y rojo, de puerco o de pollo, además de flautas, tacos dorados, sopes, enchiladas rojas, tostadas, tamales y aguas frescas de horchata y jamaica.",
-  "url": "https://lahidrocalida-landing.vercel.app",
-  "image": "https://lahidrocalida-landing.vercel.app/og-image.jpg",
-  "logo": "https://lahidrocalida-landing.vercel.app/real-images/Logo.webp",
-  "telephone": "+524493896785",
+  "url": "https://lahidrocalida.com",
+  "image": "https://lahidrocalida.com/og-image.jpg",
+  "logo": "https://lahidrocalida.com/real-images/Logo.webp",
+  "telephone": "+524499797976",
   "priceRange": "$$",
   "servesCuisine": ["Mexicana", "Pozole", "Antojitos mexicanos"],
   "address": { "@type": "PostalAddress", "streetAddress": "Prol. Gral. Ignacio Zaragoza 501, Valle de las Trojes", "addressLocality": "Aguascalientes", "addressRegion": "Aguascalientes", "postalCode": "20908", "addressCountry": "MX" },
   "geo": { "@type": "GeoCoordinates", "latitude": 21.947404, "longitude": -102.3108874 },
   "hasMap": "https://maps.app.goo.gl/jad9Vj8nURR46d3j6",
-  "openingHoursSpecification": [ { "@type": "OpeningHoursSpecification", "dayOfWeek": ["Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"], "opens": "15:00", "closes": "23:00" } ],
-  "menu": "https://lahidrocalida-landing.vercel.app/#menu",
+  "openingHoursSpecification": [ { "@type": "OpeningHoursSpecification", "dayOfWeek": ["Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"], "opens": "14:00", "closes": "23:00" } ],
+  "menu": "https://menu.lahidrocalida.com",
   "acceptsReservations": "True",
   "sameAs": [ "https://www.facebook.com/p/La-Hidroc%C3%A1lida-pozoleria-61574562187467/", "https://www.instagram.com/la_hidrocalida_pozoleria/", "https://www.ubereats.com/mx/store/la-hidrocalida-pozoleria/hLgLN0ETUVK5xojJ6Qo8iw", "https://maps.app.goo.gl/jad9Vj8nURR46d3j6" ]
 };
@@ -44,11 +44,11 @@ const faqSchema = {
   "@type": "FAQPage",
   "mainEntity": [
     { "@type": "Question", "name": "¿Dónde está La Hidrocálida Pozolería?", "acceptedAnswer": { "@type": "Answer", "text": "En Prol. Gral. Ignacio Zaragoza 501, Valle de las Trojes, 20908 Aguascalientes, Ags., México." } },
-    { "@type": "Question", "name": "¿Cuáles son los horarios?", "acceptedAnswer": { "@type": "Answer", "text": "Martes a domingo de 3:00 PM a 11:00 PM. Lunes cerrado." } },
+    { "@type": "Question", "name": "¿Cuáles son los horarios?", "acceptedAnswer": { "@type": "Answer", "text": "Martes a domingo de 2:00 PM a 11:00 PM. Lunes cerrado." } },
     { "@type": "Question", "name": "¿Qué venden?", "acceptedAnswer": { "@type": "Answer", "text": "Pozole verde, blanco y rojo, de puerco o de pollo, además de flautas, tacos dorados, sopes, enchiladas rojas, tostadas, tamales (solo fines de semana) y aguas frescas de horchata y jamaica." } },
     { "@type": "Question", "name": "¿De qué carne es el pozole?", "acceptedAnswer": { "@type": "Answer", "text": "Preparamos el pozole de puerco o de pollo, en sus tres variedades: verde, blanco y rojo." } },
-    { "@type": "Question", "name": "¿Hacen entregas a domicilio?", "acceptedAnswer": { "@type": "Answer", "text": "Sí, puedes pedir por Uber Eats o hacer tu pedido y reservación por WhatsApp al +52 449 389 6785." } },
-    { "@type": "Question", "name": "¿Aceptan reservaciones?", "acceptedAnswer": { "@type": "Answer", "text": "Sí, puedes reservar por WhatsApp al +52 449 389 6785." } },
+    { "@type": "Question", "name": "¿Hacen entregas a domicilio?", "acceptedAnswer": { "@type": "Answer", "text": "Sí, puedes pedir por Uber Eats o hacer tu pedido y reservación por WhatsApp al +52 449 979 7976." } },
+    { "@type": "Question", "name": "¿Aceptan reservaciones?", "acceptedAnswer": { "@type": "Answer", "text": "Sí, puedes reservar por WhatsApp al +52 449 979 7976." } },
     { "@type": "Question", "name": "¿Tienen tamales?", "acceptedAnswer": { "@type": "Answer", "text": "Sí, tamales verdes y rojos, disponibles solo los fines de semana." } }
   ]
 };

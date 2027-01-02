@@ -1,0 +1,12 @@
+---
+import MenuLayout from '../layouts/MenuLayout.astro';
+import MenuHero from '../components/MenuHero.astro';
+import MenuExperience from '../components/MenuExperience.vue';
+import MenuFooter from '../components/MenuFooter.astro';
+---
+
+<MenuLayout>
+  <MenuHero />
+  <MenuExperience client:load />
+  <MenuFooter />
+</MenuLayout>
