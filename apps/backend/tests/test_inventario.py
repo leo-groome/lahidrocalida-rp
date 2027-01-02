@@ -106,3 +106,64 @@ def test_nombre_de_articulo_no_se_duplica(client, db_session, seed):
     assert client.post("/inventario/articulos", json=item).status_code == 201
     repetido = client.post("/inventario/articulos", json={**item, "nombre": "CEBOLLA"})
     assert repetido.status_code == 409
+
+
+def test_lista_publicada_estable_y_permiso_independiente(client, db_session, seed):
+    usuario = seed["usuario"]
+    usuario.rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Prueba"}).json()
+    config = {
+        "nombre": "Leche",
+        "categoria_id": categoria["id"],
+        "unidad": "lt",
+        "minimo": 2,
+        "objetivo": 5,
+    }
+    item = client.post("/inventario/articulos", json=config).json()
+    assert client.get("/inventario/lista-compra").json() is None
+    conteo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert (
+        client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"] == conteo
+    )
+    assert (
+        client.post(
+            f"/inventario/conteos/{conteo}/lecturas",
+            json={"client_request_id": key(), "articulo_id": item["id"], "cantidad": 1},
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 200
+    lista = client.get("/inventario/lista-compra").json()
+    assert float(lista["articulos"][0]["cantidad_sugerida"]) == 4
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 200
+    assert (
+        client.put(
+            f"/inventario/articulos/{item['id']}",
+            json={**config, "nombre": "Otro", "activo": False},
+        ).status_code
+        == 200
+    )
+    siguiente = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert siguiente != conteo
+    usuario.rol = "mesero"
+    usuario.puede_lista_compras = True
+    db_session.commit()
+    assert client.get("/inventario/lista-compra").json() == lista
+    usuario.puede_lista_compras = False
+    db_session.commit()
+    assert client.get("/inventario/lista-compra").status_code == 403
+
+
+def test_lista_no_cruza_sucursales(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    conteo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 200
+    otra = Sucursal(nombre="Otra sucursal")
+    db_session.add(otra)
+    db_session.commit()
+    seed["usuario"].sucursal_id = otra.id
+    db_session.commit()
+    assert client.get("/inventario/lista-compra").json() is None
+    assert client.post(f"/inventario/conteos/{conteo}/cerrar").status_code == 404

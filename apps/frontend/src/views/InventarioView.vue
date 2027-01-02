@@ -19,7 +19,7 @@
       >
         <ArrowLeft class="h-5 w-5" />
       </router-link>
-      <span class="text-sm font-bold text-blue-100">Cargando inventario…</span>
+      <span class="text-sm font-bold text-blue-100">Inventario</span>
     </div>
 
     <p v-if="error" role="alert" class="shrink-0 mx-3 mt-2 rounded-xl bg-red-100 p-2.5 text-sm text-red-800">{{ error }}</p>
@@ -29,7 +29,7 @@
     </div>
 
     <div v-else-if="!detalle" class="flex-1 flex items-center justify-center p-8">
-      <p class="text-slate-400">No se pudo preparar el conteo de hoy.</p>
+      <div class="text-center space-y-4"><p class="text-slate-500">No hay un conteo en curso.</p><button type="button" class="rounded-xl bg-[#00126D] text-white font-bold px-5 py-3 disabled:opacity-50" :disabled="busy || !!error" @click="iniciarConteo">Iniciar conteo</button></div>
     </div>
 
     <template v-else>
@@ -297,13 +297,24 @@ async function cargar() {
     ])
     categorias.value = cs.data
     const abierto = counts.data.find(c => !c.cerrado)
-    conteoId.value = abierto ? abierto.id : (await api.post('/inventario/conteos', { client_request_id: crypto.randomUUID() })).data.id
-    await cargarDetalle()
+    if (abierto) {
+      conteoId.value = abierto.id
+      await cargarDetalle()
+    }
   } catch (e) {
     mensaje(e)
   } finally {
     cargando.value = false
   }
+}
+
+async function iniciarConteo() {
+  busy.value = true
+  error.value = ''
+  try {
+    conteoId.value = (await api.post('/inventario/conteos', { client_request_id: crypto.randomUUID() })).data.id
+    await cargarDetalle()
+  } catch (e) { mensaje(e) } finally { busy.value = false }
 }
 
 async function cargarDetalle() {
@@ -332,11 +343,13 @@ async function leer(a: Item, tipo: string, valor?: string) {
 }
 
 async function cerrar() {
-  if (pendientes.value && !window.confirm(`Hay ${pendientes.value} artículos pendientes. ¿Cerrar de todos modos?`)) return
+  if (!window.confirm(pendientes.value ? `Hay ${pendientes.value} artículos pendientes. ¿Cerrar y publicar la lista de todos modos?` : '¿Cerrar el conteo y publicar la lista de compra?')) return
   busy.value = true
   try {
     await api.post(`/inventario/conteos/${conteoId.value}/cerrar`)
-    await cargarDetalle()
+    detalle.value = null
+    conteoId.value = 0
+    categoriaActual.value = null
   } catch (e) {
     mensaje(e)
   } finally {

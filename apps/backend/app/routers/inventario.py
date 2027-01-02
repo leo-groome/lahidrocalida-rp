@@ -18,7 +18,9 @@ from app.models import (
     InventarioCategoria,
     InventarioConteo,
     InventarioLectura,
+    InventarioListaCompra,
     Proveedor,
+    Sucursal,
     Usuario,
 )
 
@@ -247,11 +249,20 @@ def editar_articulo(
 @router.post("/conteos")
 def iniciar(data: NuevaSesion, db: Session = Depends(get_db), user: Usuario = Depends(escritor)):
     sid = sucursal(user)
+    db.query(Sucursal).filter_by(id=sid).with_for_update().one()
     key = str(data.client_request_id)
     c = db.query(InventarioConteo).filter_by(sucursal_id=sid, client_request_id=key).first()
     if c and c.usuario_id != user.id:
         raise HTTPException(409, "Identificador ya utilizado")
     if not c:
+        abierto = (
+            db.query(InventarioConteo)
+            .filter_by(sucursal_id=sid, cerrado=False)
+            .order_by(InventarioConteo.id.desc())
+            .first()
+        )
+        if abierto:
+            return {"id": abierto.id, "cerrado": False, "fecha": abierto.fecha}
         c = InventarioConteo(sucursal_id=sid, usuario_id=user.id, client_request_id=key)
         db.add(c)
         try:
@@ -280,6 +291,58 @@ def conteos(db: Session = Depends(get_db), user: Usuario = Depends(lector_conteo
         .filter_by(sucursal_id=sucursal(user))
         .order_by(InventarioConteo.id.desc())
         .limit(100)
+    ]
+
+
+@router.get("/lista-compra")
+def lista_compra(db: Session = Depends(get_db), user: Usuario = Depends(lector_conteos)):
+    sid = sucursal(user)
+    lista = (
+        db.query(InventarioListaCompra)
+        .filter_by(sucursal_id=sid)
+        .order_by(InventarioListaCompra.id.desc())
+        .first()
+    )
+    if lista:
+        return {"fecha": lista.fecha, "articulos": lista.articulos, "historica": False}
+    # Los conteos antiguos no tienen instantánea: conservar su consulta indicando la limitación.
+    anterior = (
+        db.query(InventarioConteo)
+        .filter_by(sucursal_id=sid, cerrado=True)
+        .order_by(InventarioConteo.id.desc())
+        .first()
+    )
+    if not anterior:
+        return None
+    datos = detalle(anterior.id, db, user)
+    return {
+        "fecha": anterior.fecha,
+        "articulos": preparar_lista(datos["articulos"], db, sid),
+        "historica": True,
+    }
+
+
+def preparar_lista(articulos, db, sid):
+    proveedores = {p.id: p.nombre for p in db.query(Proveedor).filter_by(sucursal_id=sid)}
+    return [
+        {
+            "id": a["id"],
+            "nombre": a["nombre"],
+            "unidad": a["unidad"],
+            "proveedor": proveedores.get(a["proveedor_id"], "Proveedor sin definir"),
+            "lectura": {
+                "cantidad": str(a["lectura"]["cantidad"])
+                if a["lectura"]["cantidad"] is not None
+                else None,
+                "estado": a["lectura"]["estado"],
+            },
+            "situacion": a["situacion"],
+            "cantidad_sugerida": str(a["cantidad_sugerida"])
+            if a["cantidad_sugerida"] is not None
+            else None,
+        }
+        for a in articulos
+        if a["situacion"] in ("pedir", "urgente")
     ]
 
 
@@ -390,7 +453,17 @@ def registrar(
 
 @router.post("/conteos/{conteo_id}/cerrar")
 def cerrar(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(escritor)):
-    c = buscar_conteo(db, sucursal(user), conteo_id, bloquear=True)
+    sid = sucursal(user)
+    db.query(Sucursal).filter_by(id=sid).with_for_update().one()
+    c = buscar_conteo(db, sid, conteo_id, bloquear=True)
+    if c.cerrado:
+        return {"id": c.id, "cerrado": True}
+    datos = detalle(conteo_id, db, user)
+    db.add(
+        InventarioListaCompra(
+            sucursal_id=sid, conteo_id=c.id, articulos=preparar_lista(datos["articulos"], db, sid)
+        )
+    )
     c.cerrado = True
     db.commit()
     return {"id": c.id, "cerrado": True}
