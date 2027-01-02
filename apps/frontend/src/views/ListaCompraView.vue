@@ -25,7 +25,7 @@
       <div v-else-if="!detalle" class="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500">
         Todavía no hay ningún conteo cerrado.
       </div>
-      <ListaCompraSection v-else :grupos="grupos" />
+      <template v-else><p v-if="detalle.historica" class="mb-3 text-sm text-amber-700">Lista anterior a esta actualización: se calcula con el catálogo actual.</p><ListaCompraSection :grupos="grupos" /></template>
     </div>
   </main>
 </template>
@@ -36,14 +36,13 @@ import { ArrowLeft } from 'lucide-vue-next'
 import api from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import ListaCompraSection from '@/components/inventario/ListaCompraSection.vue'
-import type { Catalogo, Conteo, Detalle, Grupo } from '@/components/inventario/types'
-import { ultimoConteoCerrado } from '@/utils/inventario'
+import type { Item, Grupo } from '@/components/inventario/types'
 
 const auth = useAuthStore()
 const error = ref('')
 const cargando = ref(true)
-const proveedores = ref<Catalogo[]>([])
-const detalle = ref<Detalle | null>(null)
+type ArticuloLista = Item & { proveedor: string }
+const detalle = ref<{ fecha: string; historica: boolean; articulos: ArticuloLista[] } | null>(null)
 
 function fecha(s: string) {
   return new Date(s).toLocaleString('es-MX')
@@ -54,10 +53,10 @@ function mensaje(e: unknown) {
 }
 
 const grupos = computed<Grupo[]>(() => {
-  const m = new Map<string, Detalle['articulos']>()
+  const m = new Map<string, ArticuloLista[]>()
   for (const a of detalle.value?.articulos ?? []) {
     if (a.situacion !== 'pedir' && a.situacion !== 'urgente') continue
-    const n = proveedores.value.find(p => p.id === a.proveedor_id)?.nombre ?? 'Proveedor sin definir'
+    const n = a.proveedor
     m.set(n, [...(m.get(n) ?? []), a])
   }
   return [...m].map(([nombre, items]) => ({ nombre, items }))
@@ -65,13 +64,7 @@ const grupos = computed<Grupo[]>(() => {
 
 async function cargar() {
   try {
-    const [ps, counts] = await Promise.all([
-      api.get('/gastos/proveedores'),
-      api.get<Conteo[]>('/inventario/conteos'),
-    ])
-    proveedores.value = ps.data
-    const ultimo = ultimoConteoCerrado(counts.data)
-    detalle.value = ultimo ? (await api.get(`/inventario/conteos/${ultimo.id}`)).data : null
+    detalle.value = (await api.get('/inventario/lista-compra')).data
   } catch (e) {
     mensaje(e)
   } finally {
