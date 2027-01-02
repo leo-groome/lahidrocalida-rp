@@ -7,8 +7,8 @@ Fecha: 2026-10-13. Rama: `feat/compras-uber-mobile`. Base del trabajo de Claude:
 Commits de implementación: `1840f38` (backend) y `760d98c` (frontend).
 PR en borrador: [#10 — tickets de gastos en R2, canal Uber separado y Admin móvil](https://github.com/leo-groome/lahidrocalida-rp/pull/10).
 
-Leer primero este archivo, después [la auditoría](AUDITORIA_compras-uber-mobile.md)
-y [el plan de correcciones](PLAN_CORRECCIONES_compras-uber-mobile.md). Los hallazgos
+Leer primero este archivo, después [la auditoría](AUDITORIA.md)
+y [el plan de correcciones](PLAN_CORRECCIONES.md). Los hallazgos
 originales de la auditoría describen el estado anterior, no el código corregido.
 También siguen aplicando AGENTS.md y los documentos de contexto del proyecto.
 No comenzar S4 ni asumir que esto ya está en producción.
@@ -171,11 +171,11 @@ de cola usan persistencia simulada; la recuperación IndexedDB real se ejercitó
 el navegador. Los tests de fotos ahora usan imágenes decodificables, no solo cabeceras.
 
 Capturas con datos ficticios:
-[Dashboard](evidencias/compras-uber-mobile/dashboard-375.png),
-[Usuario](evidencias/compras-uber-mobile/usuario-modal-375.png),
-[Gasto](evidencias/compras-uber-mobile/gasto-modal-375.png),
-[Turnos](evidencias/compras-uber-mobile/turnos-375.png),
-[Recursos Humanos](evidencias/compras-uber-mobile/recursos-humanos-375.png).
+[Dashboard](evidencias/dashboard-375.png),
+[Usuario](evidencias/usuario-modal-375.png),
+[Gasto](evidencias/gasto-modal-375.png),
+[Turnos](evidencias/turnos-375.png),
+[Recursos Humanos](evidencias/recursos-humanos-375.png).
 
 ## 5. Pendientes concretos antes de merge
 

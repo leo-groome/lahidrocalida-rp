@@ -26,7 +26,7 @@ Tipo: proceso (backlog) · Actualizado: 02-ene-2027
 14. Resolver discrepancia entre equipo confirmado por Leo y lista de RH del ERP (Olivia en Caja, Alejandro/Gustavo/Ricardo/Eli sin confirmar) — ver [02-equipo/Equipo.md](../02-equipo/Equipo.md).
 15. Diseñar captura de gastos chicos de bajo esfuerzo — ver [09-erp/mejoras-pendientes.md](../09-erp/mejoras-pendientes.md).
 16. Cerrar brecha de horas extra/retardos en el módulo de nómina del ERP para poder retirar el Sheet.
-17. Conseguir acceso al repo del ERP (Leo va a compartirlo).
+17. ~~Conseguir acceso al repo del ERP~~ — resuelto 02-ene-2027: el ERP (`apps/backend`, `apps/frontend`) vive en el mismo monorepo que este Brain. Ver [09-erp/ERP.md](../09-erp/ERP.md).
 
 ## No bloquea nada, son decisiones de negocio
 

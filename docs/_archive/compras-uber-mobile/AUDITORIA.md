@@ -1,7 +1,7 @@
 # Walkthrough de auditoría — `feat/compras-uber-mobile`
 
 **Estado posterior a las correcciones de Codex (2026-10-13):**
-[traspaso a Claude](HANDOFF_CLAUDE_compras-uber-mobile.md). Este walkthrough y la
+[traspaso a Claude](HANDOFF_CLAUDE.md). Este walkthrough y la
 segunda revisión conservan el diagnóstico previo; no tomar sus pendientes históricos
 como una descripción del código actual. El traspaso detalla implementación, pruebas,
 R2 real, pendientes restantes y el nuevo hallazgo CORS en respuestas 413.
@@ -107,8 +107,8 @@ Revisión posterior con `security-review`: sin hallazgos ≥8 de confianza.
 ## Actualización posterior a la auditoría de Codex (2026-10-14)
 
 Este documento describe el estado al commit `f8c3de6`. Las correcciones de Codex
-(PR #10) están en [HANDOFF](HANDOFF_CLAUDE_compras-uber-mobile.md) y
-[PLAN_CORRECCIONES](PLAN_CORRECCIONES_compras-uber-mobile.md); donde difieran, mandan esos.
+(PR #10) están en [HANDOFF](HANDOFF_CLAUDE.md) y
+[PLAN_CORRECCIONES](PLAN_CORRECCIONES.md); donde difieran, mandan esos.
 Cambios hechos después, con su razón:
 
 | Commit | Cambio | Por qué |
@@ -143,7 +143,7 @@ admin no revisadas, y el plan de Gastos (store de catálogos, precio sugerido, b
 
 ## Segunda revisión independiente — Codex, 2026-10-13
 
-Plan de ejecución: [PLAN_CORRECCIONES_compras-uber-mobile.md](PLAN_CORRECCIONES_compras-uber-mobile.md).
+Plan de ejecución: [PLAN_CORRECCIONES.md](PLAN_CORRECCIONES.md).
 
 **Dictamen: no listo para merge.** Revisión del diff contra `main` hasta `f8c3de6`.
 Se verificó el código y se ejecutaron `uv run pytest -q` (157 passed, 4 skipped),
