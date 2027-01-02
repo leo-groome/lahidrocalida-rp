@@ -703,6 +703,18 @@ class InventarioConteo(Base):
     cerrado = Column(Boolean, nullable=False, default=False, server_default="false")
 
 
+class InventarioInicioSolicitud(Base):
+    __tablename__ = "inventario_inicio_solicitudes"
+    __table_args__ = (
+        UniqueConstraint("sucursal_id", "client_request_id", name="uq_inventario_inicio_solicitud"),
+    )
+    id = Column(Integer, primary_key=True)
+    sucursal_id = Column(Integer, ForeignKey("sucursales.id"), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    conteo_id = Column(Integer, ForeignKey("inventario_conteos.id"), nullable=False)
+    client_request_id = Column(String(36), nullable=False)
+
+
 class InventarioListaCompra(Base):
     __tablename__ = "inventario_listas_compra"
 

@@ -17,6 +17,7 @@ from app.models import (
     InventarioArticulo,
     InventarioCategoria,
     InventarioConteo,
+    InventarioInicioSolicitud,
     InventarioLectura,
     InventarioListaCompra,
     Proveedor,
@@ -251,27 +252,36 @@ def iniciar(data: NuevaSesion, db: Session = Depends(get_db), user: Usuario = De
     sid = sucursal(user)
     db.query(Sucursal).filter_by(id=sid).with_for_update().one()
     key = str(data.client_request_id)
+    solicitud = (
+        db.query(InventarioInicioSolicitud)
+        .filter_by(sucursal_id=sid, client_request_id=key)
+        .first()
+    )
+    if solicitud:
+        if solicitud.usuario_id != user.id:
+            raise HTTPException(409, "Identificador ya utilizado")
+        c = buscar_conteo(db, sid, solicitud.conteo_id)
+        return {"id": c.id, "cerrado": c.cerrado, "fecha": c.fecha}
     c = db.query(InventarioConteo).filter_by(sucursal_id=sid, client_request_id=key).first()
     if c and c.usuario_id != user.id:
         raise HTTPException(409, "Identificador ya utilizado")
     if not c:
-        abierto = (
+        c = (
             db.query(InventarioConteo)
             .filter_by(sucursal_id=sid, cerrado=False)
             .order_by(InventarioConteo.id.desc())
             .first()
         )
-        if abierto:
-            return {"id": abierto.id, "cerrado": False, "fecha": abierto.fecha}
-        c = InventarioConteo(sucursal_id=sid, usuario_id=user.id, client_request_id=key)
-        db.add(c)
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            c = db.query(InventarioConteo).filter_by(sucursal_id=sid, client_request_id=key).one()
-            if c.usuario_id != user.id:
-                raise HTTPException(409, "Identificador ya utilizado") from None
+        if not c:
+            c = InventarioConteo(sucursal_id=sid, usuario_id=user.id, client_request_id=key)
+            db.add(c)
+            db.flush()
+    db.add(
+        InventarioInicioSolicitud(
+            sucursal_id=sid, usuario_id=user.id, conteo_id=c.id, client_request_id=key
+        )
+    )
+    db.commit()
     return {"id": c.id, "cerrado": c.cerrado, "fecha": c.fecha}
 
 
@@ -360,17 +370,32 @@ def detalle(conteo_id: int, db: Session = Depends(get_db), user: Usuario = Depen
         .order_by(InventarioArticulo.nombre)
         .all()
     )
-    conteo_anterior = (
-        db.query(InventarioConteo.id)
-        .filter(
-            InventarioConteo.sucursal_id == sid,
-            InventarioConteo.cerrado.is_(True),
-            InventarioConteo.id < c.id,
-        )
-        .order_by(InventarioConteo.id.desc())
-        .limit(1)
-        .scalar()
+    lista_actual = (
+        db.query(InventarioListaCompra.id).filter_by(sucursal_id=sid, conteo_id=c.id).scalar()
     )
+    consulta_anterior = db.query(InventarioListaCompra.conteo_id).filter(
+        InventarioListaCompra.sucursal_id == sid, InventarioListaCompra.conteo_id != c.id
+    )
+    if lista_actual is not None:
+        consulta_anterior = consulta_anterior.filter(InventarioListaCompra.id < lista_actual)
+    elif c.cerrado:
+        consulta_anterior = consulta_anterior.filter(InventarioListaCompra.id < 0)
+    conteo_anterior = consulta_anterior.order_by(InventarioListaCompra.id.desc()).limit(1).scalar()
+    if conteo_anterior is None:
+        conteo_anterior = (
+            db.query(InventarioConteo.id)
+            .filter(
+                InventarioConteo.sucursal_id == sid,
+                InventarioConteo.cerrado.is_(True),
+                InventarioConteo.id < c.id,
+                ~InventarioConteo.id.in_(
+                    db.query(InventarioListaCompra.conteo_id).filter_by(sucursal_id=sid)
+                ),
+            )
+            .order_by(InventarioConteo.id.desc())
+            .limit(1)
+            .scalar()
+        )
     anteriores_ids = (
         db.query(func.max(InventarioLectura.id))
         .filter(InventarioLectura.conteo_id == conteo_anterior)

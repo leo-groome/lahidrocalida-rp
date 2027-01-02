@@ -22,7 +22,7 @@
       <span class="text-sm font-bold text-blue-100">Inventario</span>
     </div>
 
-    <p v-if="error" role="alert" class="shrink-0 mx-3 mt-2 rounded-xl bg-red-100 p-2.5 text-sm text-red-800">{{ error }}</p>
+    <div v-if="error" role="alert" class="shrink-0 mx-3 mt-2 rounded-xl bg-red-100 p-2.5 text-sm text-red-800">{{ error }} <button type="button" class="underline font-bold ml-2" @click="reintentar">Reintentar</button></div>
 
     <div v-if="cargando" class="flex-1 p-3 space-y-2">
       <div v-for="n in 10" :key="n" class="h-14 rounded-xl bg-slate-200 animate-pulse"></div>
@@ -168,6 +168,7 @@ const cargando = ref(true)
 const categorias = ref<Catalogo[]>([])
 const detalle = ref<Detalle | null>(null)
 const conteoId = ref(0)
+let solicitudInicio: string | null = null
 const categoriaActual = ref<number | null>(null)
 const busqueda = ref('')
 const soloPendientes = ref(false)
@@ -290,6 +291,8 @@ function elegirCategoriaInicial() {
 }
 
 async function cargar() {
+  cargando.value = true
+  error.value = ''
   try {
     const [cs, counts] = await Promise.all([
       api.get('/inventario/categorias'),
@@ -298,6 +301,7 @@ async function cargar() {
     categorias.value = cs.data
     const abierto = counts.data.find(c => !c.cerrado)
     if (abierto) {
+      solicitudInicio = null
       conteoId.value = abierto.id
       await cargarDetalle()
     }
@@ -308,18 +312,41 @@ async function cargar() {
   }
 }
 
+async function reintentar() {
+  if (conteoId.value) {
+    error.value = ''
+    try { await cargarDetalle() } catch (e) { mensaje(e) }
+  } else {
+    await cargar()
+  }
+}
+
 async function iniciarConteo() {
   busy.value = true
   error.value = ''
   try {
-    conteoId.value = (await api.post('/inventario/conteos', { client_request_id: crypto.randomUUID() })).data.id
+    solicitudInicio ??= crypto.randomUUID()
+    const respuesta = (await api.post('/inventario/conteos', { client_request_id: solicitudInicio })).data
+    solicitudInicio = null
+    if (respuesta.cerrado) {
+      error.value = 'El conteo anterior ya se cerró. Vuelve a intentar para iniciar uno nuevo.'
+      return
+    }
+    conteoId.value = respuesta.id
     await cargarDetalle()
   } catch (e) { mensaje(e) } finally { busy.value = false }
 }
 
 async function cargarDetalle() {
   if (!conteoId.value) return
-  detalle.value = (await api.get(`/inventario/conteos/${conteoId.value}`)).data
+  const recibido: Detalle = (await api.get(`/inventario/conteos/${conteoId.value}`)).data
+  if (recibido.cerrado) {
+    detalle.value = null
+    conteoId.value = 0
+    error.value = 'El conteo ya se cerró. Vuelve a intentar para iniciar uno nuevo.'
+    return
+  }
+  detalle.value = recibido
   if (categoriaActual.value === null) elegirCategoriaInicial()
 }
 

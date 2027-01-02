@@ -237,3 +237,51 @@ def test_conteos_concurrentes_postgresql(db_engine, seed):
             db.query(InventarioListaCompra).filter_by(sucursal_id=sid, conteo_id=ids[0]).count()
             == 1
         )
+
+
+def test_reintento_de_inicio_reutilizado_despues_del_cierre(client, db_session, seed):
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    primero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    segundo_request = {"client_request_id": key()}
+    assert client.post("/inventario/conteos", json=segundo_request).json()["id"] == primero
+    assert client.post(f"/inventario/conteos/{primero}/cerrar").status_code == 200
+    repetido = client.post("/inventario/conteos", json=segundo_request).json()
+    assert repetido["id"] == primero and repetido["cerrado"] is True
+    assert len(client.get("/inventario/conteos").json()) == 1
+
+
+def test_referencia_usa_ultimo_cierre_no_ultima_creacion(client, db_session, seed):
+    from app.models import InventarioConteo
+
+    seed["usuario"].rol = "administrador"
+    db_session.commit()
+    categoria = client.post("/inventario/categorias", json={"nombre": "Leche"}).json()
+    item = client.post(
+        "/inventario/articulos",
+        json={"nombre": "Leche", "categoria_id": categoria["id"], "unidad": "lt"},
+    ).json()
+    primero = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    anterior = InventarioConteo(
+        sucursal_id=seed["sucursal"].id, usuario_id=seed["usuario"].id, client_request_id=key()
+    )
+    db_session.add(anterior)
+    db_session.commit()
+    segundo = anterior.id
+    for conteo, cantidad in ((primero, 1), (segundo, 2)):
+        assert (
+            client.post(
+                f"/inventario/conteos/{conteo}/lecturas",
+                json={"client_request_id": key(), "articulo_id": item["id"], "cantidad": cantidad},
+            ).status_code
+            == 200
+        )
+    assert client.post(f"/inventario/conteos/{segundo}/cerrar").status_code == 200
+    assert client.post(f"/inventario/conteos/{primero}/cerrar").status_code == 200
+    nuevo = client.post("/inventario/conteos", json={"client_request_id": key()}).json()["id"]
+    lectura = client.get(f"/inventario/conteos/{nuevo}").json()["articulos"][0]["lectura_anterior"]
+    assert float(lectura["cantidad"]) == 1
+    historico = client.get(f"/inventario/conteos/{segundo}").json()["articulos"][0][
+        "lectura_anterior"
+    ]
+    assert historico is None
