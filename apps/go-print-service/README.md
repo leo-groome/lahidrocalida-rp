@@ -49,7 +49,7 @@ curl -X POST http://localhost:3001/test
 | Método | Ruta | Descripción |
 |--------|------|-------------|
 | GET | `/health` | Estado del servicio |
-| POST | `/print` | Imprimir ticket (mismo JSON que el Python service) |
+| POST | `/print` | Imprimir ticket (ver JSON en "Integración con el backend") |
 | POST | `/test` | Ticket de prueba físico |
 | GET | `/printers` | Listar impresoras instaladas en Windows |
 
@@ -63,3 +63,26 @@ make build-windows   # genera go-print-service.exe
 ## Logs
 
 El archivo `print-service.log` se crea en el mismo directorio que el `.exe`.
+
+## Integración con el backend
+
+El backend llama directo a este servicio por HTTP, sin WebSocket de por medio: cuando un pedido pasa a `cuenta_solicitada`, `apps/backend/app/routers/pedidos.py` (función `print_ticket_automatic`) hace `POST http://localhost:3001/print` con el JSON del ticket (timeout 5s, no bloquea si el servicio está caído).
+
+```json
+{
+  "numero_display": "042",
+  "mesa": "23",
+  "nombre_cliente": "Juan Pérez",
+  "articulos": [...],
+  "total": 360.00
+}
+```
+
+`dedup.ttl_seconds` en `config.yaml` (default 60s) evita imprimir el mismo ticket dos veces si el backend reintenta la llamada.
+
+## Solución de problemas
+
+- **No imprime:** `sc query LaHidrocalidaPrint` debe decir `STATE: 4 RUNNING`. Si no, `net start LaHidrocalidaPrint`.
+- **Servicio no arranca:** revisar `print-service.log` junto al `.exe`; validar que `printer.name` en `config.yaml` coincide exacto con el nombre en Windows (`Dispositivos e impresoras`).
+- **Ticket duplicado o repetido:** comportamiento esperado fuera del TTL de `dedup.ttl_seconds`; dentro del TTL el servicio lo bloquea a propósito.
+- **Verificación rápida:** `curl http://localhost:3001/health` y `curl -X POST http://localhost:3001/test` para un ticket físico de prueba.

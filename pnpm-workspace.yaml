@@ -1,4 +1,6 @@
 packages:
   - 'apps/frontend'
+  - 'apps/landing'
 allowBuilds:
   esbuild: true
+  sharp: true

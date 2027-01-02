@@ -1,0 +1,648 @@
+---
+// Hero.astro — Flat-lay fotorealista: bowl centrado visible al cargar + ingredientes SVG flotantes
+// Estructura dos capas:
+//   .ingredient-float (div wrapper) → GSAP posee el transform (scatter / parallax)
+//   .ingredient-inner (img)          → CSS posee la transformación base (rotate/flip) + idle bob
+---
+
+<section class="hero" id="inicio" aria-label="Sección principal">
+
+  <!-- Fondo con textura sutil -->
+  <div class="hero__bg" aria-hidden="true">
+    <div class="hero__bg-pattern"></div>
+    <div class="hero__bg-gradient"></div>
+  </div>
+
+  <!-- Ingredientes flotantes — 22 piezas distribuidas alrededor del bowl -->
+  <div class="hero__ingredients" aria-hidden="true">
+
+    <!-- TOP LEFT -->
+    <div class="ingredient-float parallax-slow ingredient--fork-tl">
+      <img src="/images/hero-ingredients/ingredient_spoon.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--lime-tl">
+      <img src="/images/hero-ingredients/ingredient_lime.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-fast ingredient--ancho-tl">
+      <img src="/images/hero-ingredients/ingredient_dried_chile.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-slow ingredient--oregano-tl">
+      <img src="/images/hero-ingredients/ingredient_oregano.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <!-- LEFT MIDDLE (a la altura del bowl) -->
+    <div class="ingredient-float parallax-med ingredient--spoon-l">
+      <img src="/images/hero-ingredients/ingredient_spoon.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-slow ingredient--garlic">
+      <img src="/images/hero-ingredients/ingredient_garlic.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-fast ingredient--lime-lm">
+      <img src="/images/hero-ingredients/ingredient_lime.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--verde-l">
+      <img src="/images/hero-ingredients/ingredient_fresh_chile.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <!-- TOP RIGHT -->
+    <div class="ingredient-float parallax-slow ingredient--spoon-tr">
+      <img src="/images/hero-ingredients/ingredient_spoon.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--lime-tr">
+      <img src="/images/hero-ingredients/ingredient_lime.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-fast ingredient--arbol-tr">
+      <img src="/images/hero-ingredients/ingredient_fresh_chile.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <!-- RIGHT MIDDLE (a la altura del bowl) -->
+    <div class="ingredient-float parallax-slow ingredient--ancho-rm">
+      <img src="/images/hero-ingredients/ingredient_dried_chile.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--corn-r">
+      <img src="/images/hero-ingredients/ingredient_hominy.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-fast ingredient--fork-rm">
+      <img src="/images/hero-ingredients/ingredient_spoon.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-slow ingredient--lime-rm">
+      <img src="/images/hero-ingredients/ingredient_lime.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--verde-r">
+      <img src="/images/hero-ingredients/ingredient_fresh_chile.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <!-- BOTTOM LEFT -->
+    <div class="ingredient-float parallax-slow ingredient--totopo-l">
+      <img src="/images/hero-ingredients/ingredient_tostada.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--corn-bl">
+      <img src="/images/hero-ingredients/ingredient_hominy.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <!-- BOTTOM CENTER / RIGHT -->
+    <div class="ingredient-float parallax-fast ingredient--chicharron">
+      <img src="/images/hero-ingredients/ingredient_pork_crackling_only.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--radish">
+      <img src="/images/hero-ingredients/ingredient_radish.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-slow ingredient--totopo-r">
+      <img src="/images/hero-ingredients/ingredient_tostada.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+    <div class="ingredient-float parallax-med ingredient--oregano-br">
+      <img src="/images/hero-ingredients/ingredient_oregano.webp"
+        class="ingredient-inner" alt="" draggable="false"/>
+    </div>
+
+  </div>
+
+  <!-- Contenido principal — title arriba -->
+  <div class="hero__content">
+    <p class="hero__eyebrow">Aguascalientes, México</p>
+
+    <h1 class="hero__title">
+      <span class="hero__title-line1">La Hidrocálida</span>
+      <em class="hero__title-italic">Pozolería</em>
+    </h1>
+
+    <p class="hero__slogan">El verdadero amor sabe a pozole</p>
+
+    <div class="hero__ctas">
+      <a href="#menu" class="btn btn--primary" id="hero-cta-menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+          <rect x="9" y="3" width="6" height="4" rx="1"/>
+        </svg>
+        Ver Menú
+      </a>
+      <a
+        href="https://wa.me/524493896785?text=Hola%2C%20quiero%20hacer%20una%20reservaci%C3%B3n"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn--whatsapp"
+        id="hero-cta-whatsapp"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.890-5.335 11.893-11.893A11.821 11.821 0 0020.464 3.488"/>
+        </svg>
+        WhatsApp
+      </a>
+    </div>
+  </div>
+
+  <!-- Bowl centrado debajo del contenido -->
+  <div class="hero__bowl-wrapper" aria-hidden="true">
+    <div class="hero__bowl-glow"></div>
+    <img
+      src="/bowl-pozole-rojo-nobg.webp"
+      alt=""
+      class="hero__bowl-img"
+      loading="eager"
+      fetchpriority="high"
+    />
+  </div>
+
+</section>
+
+<style>
+.hero {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: clip;
+  overflow-y: visible;
+  background: var(--color-cream);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.hero__bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.hero__bg-pattern {
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      transparent,
+      transparent 30px,
+      rgba(200, 151, 26, 0.03) 30px,
+      rgba(200, 151, 26, 0.03) 31px
+    );
+  pointer-events: none;
+}
+
+.hero__bg-gradient {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 70% 60% at 50% 30%,
+    rgba(200, 151, 26, 0.08) 0%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.hero__content {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: clamp(8rem, 15vh, 10rem);
+  padding-inline: var(--space-lg);
+  text-align: center;
+  pointer-events: none;
+}
+
+.hero__eyebrow {
+  font-size: 0.65rem;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--color-ink-60);
+  font-weight: 500;
+  margin-bottom: var(--space-xs);
+}
+
+.hero__title {
+  font-family: var(--font-display);
+  font-weight: 900;
+  line-height: 1.0;
+  margin-bottom: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+
+.hero__title-line1 {
+  font-size: clamp(1.8rem, 4.5vw, 3.2rem);
+  color: var(--color-gold);
+  display: block;
+}
+
+.hero__title-italic {
+  font-style: italic;
+  font-size: clamp(2.4rem, 7.5vw, 5.5rem);
+  color: var(--color-chile);
+  line-height: 0.95;
+  display: block;
+}
+
+.hero__slogan {
+  font-family: var(--font-display);
+  font-size: clamp(1.1rem, 2.8vw, 1.8rem);
+  font-weight: 700;
+  color: var(--color-ink);
+  margin-bottom: var(--space-lg);
+}
+
+/* CTAs */
+.hero__ctas {
+  display: flex;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  justify-content: center;
+  pointer-events: all;
+}
+
+.hero__bowl-wrapper {
+  position: absolute;
+  bottom: -20vh;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  animation: bowlFloat 6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes bowlFloat {
+  0%   { transform: translate(-50%, 0px); }
+  50%  { transform: translate(-50%, -15px); }
+  100% { transform: translate(-50%, 0px); }
+}
+
+.hero__bowl-glow {
+  position: absolute;
+  width: 900px;
+  height: 900px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(139, 26, 26, 0.15) 0%,
+    rgba(200, 151, 26, 0.08) 40%,
+    transparent 70%
+  );
+  pointer-events: none;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.hero__bowl-img {
+  width: clamp(600px, 85vw, 900px);
+  max-width: none;
+  height: auto;
+  filter:
+    drop-shadow(0 40px 80px rgba(139, 26, 26, 0.35))
+    drop-shadow(0 15px 30px rgba(0,0,0,0.20));
+  position: relative;
+  z-index: 1;
+}
+
+/* ─── Ingredient container ─────────────────────────────────────────────── */
+.hero__ingredients {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+}
+
+/* ─── Ingredient wrapper — GSAP layer ─────────────────────────────────── */
+/* GSAP owns ALL transforms on this element (x, y, rotate).
+   No CSS transform is declared here — the inner img handles visual
+   rotation and flip so there is zero collision with GSAP's inline style. */
+.ingredient-float {
+  position: absolute;
+  pointer-events: none;
+  will-change: transform;
+  filter:
+    drop-shadow(0 10px 16px rgba(0,0,0,0.20))
+    saturate(1.15)
+    contrast(1.04);
+  /* Base CSS-var defaults — these cascade down to .ingredient-inner */
+  --r: 0deg;
+  --s: 1;
+  --sy: 1;
+}
+
+/* ─── Ingredient inner image — CSS layer ──────────────────────────────── */
+/* Owns: base visual rotation + mirror flip (via inherited CSS vars)
+         + the idle bob animation.
+   GSAP animates the parent wrapper; this element is untouched by JS. */
+.ingredient-inner {
+  display: block;
+  width: 100%;
+  height: auto;
+  will-change: transform;
+  transform: rotate(var(--r)) scaleX(var(--s)) scaleY(var(--sy));
+  animation: idleBob 3.5s ease-in-out infinite alternate;
+}
+
+/* Varied phases / durations so 22 ingredients never bob in lockstep.
+   Negative delays start the animation mid-cycle at page load. */
+.ingredient-float:nth-child(2n) .ingredient-inner { animation-duration: 4.2s; animation-delay: -1.3s; }
+.ingredient-float:nth-child(3n) .ingredient-inner { animation-duration: 3.8s; animation-delay: -0.7s; }
+.ingredient-float:nth-child(5n) .ingredient-inner { animation-duration: 4.5s; animation-delay: -2.1s; }
+.ingredient-float:nth-child(7n) .ingredient-inner { animation-duration: 3.2s; animation-delay: -3.4s; }
+
+/* translateY is appended after the base transform so rotation/flip are
+   preserved and only the Y axis is interpolated by CSS. */
+@keyframes idleBob {
+  from { transform: rotate(var(--r)) scaleX(var(--s)) scaleY(var(--sy)) translateY(0px); }
+  to   { transform: rotate(var(--r)) scaleX(var(--s)) scaleY(var(--sy)) translateY(-6px); }
+}
+
+
+/* === TOP LEFT === */
+.ingredient--fork-tl {
+  top: 15%; left: 5%;
+  width: clamp(70px, 8vw, 115px);
+  --r: -45deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--lime-tl {
+  top: 20%; left: 12%;
+  width: clamp(72px, 8vw, 118px);
+  --r: -10deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--ancho-tl {
+  top: 35%; left: 6%;
+  width: clamp(60px, 7vw, 105px);
+  --r: -35deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--oregano-tl {
+  top: 12%; left: 22%;
+  width: clamp(68px, 7.5vw, 112px);
+  --r: -14deg;
+  --s: 1;
+  --sy: 1;
+}
+
+/* === LEFT MIDDLE === */
+.ingredient--spoon-l {
+  top: 48%; left: 5%;
+  width: clamp(65px, 7.5vw, 110px);
+  --r: 30deg;
+  --s: -1;
+  --sy: 1;
+}
+.ingredient--garlic {
+  top: 55%; left: 15%;
+  width: clamp(60px, 6.8vw, 100px);
+  --r: -6deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--lime-lm {
+  top: 42%; left: 20%;
+  width: clamp(52px, 5.8vw, 86px);
+  --r: 22deg;
+  --s: -1;
+  --sy: 1;
+}
+.ingredient--verde-l {
+  top: 68%; left: 8%;
+  width: clamp(55px, 6vw, 90px);
+  --r: 25deg;
+  --s: 1;
+  --sy: 1;
+}
+
+/* === TOP RIGHT === */
+.ingredient--spoon-tr {
+  top: 12%; right: 5%;
+  width: clamp(65px, 7.5vw, 110px);
+  --r: -50deg;
+  --s: 1;
+  --sy: -1;
+}
+.ingredient--lime-tr {
+  top: 18%; right: 12%;
+  width: clamp(72px, 8vw, 116px);
+  --r: 12deg;
+  --s: -1;
+  --sy: -1;
+}
+.ingredient--arbol-tr {
+  top: 30%; right: 8%;
+  width: clamp(55px, 6vw, 90px);
+  --r: 40deg;
+  --s: -1;
+  --sy: 1;
+}
+
+/* === RIGHT MIDDLE === */
+.ingredient--ancho-rm {
+  top: 40%; right: 15%;
+  width: clamp(60px, 7vw, 100px);
+  --r: -50deg;
+  --s: -1;
+  --sy: 1;
+}
+.ingredient--corn-r {
+  top: 52%; right: 8%;
+  width: clamp(60px, 7vw, 100px);
+  --r: 10deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--fork-rm {
+  top: 45%; right: 3%;
+  width: clamp(65px, 7.5vw, 110px);
+  --r: 55deg;
+  --s: -1;
+  --sy: -1;
+}
+.ingredient--lime-rm {
+  top: 62%; right: 12%;
+  width: clamp(50px, 5.8vw, 86px);
+  --r: -16deg;
+  --s: -1;
+  --sy: -1;
+}
+.ingredient--verde-r {
+  top: 35%; right: 20%;
+  width: clamp(55px, 6vw, 90px);
+  --r: -30deg;
+  --s: 1;
+  --sy: -1;
+}
+
+/* === BOTTOM — visible in 100vh === */
+.ingredient--chicharron {
+  top: 85%; left: 20%;
+  width: clamp(50px, 6vw, 75px);
+  --r: -12deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--radish {
+  top: 84%; left: 6%;
+  width: clamp(28px, 3.2vw, 45px);
+  --r: 15deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--totopo-l {
+  top: 72%; left: 10%;
+  width: clamp(64px, 7.5vw, 110px);
+  --r: 12deg;
+  --s: 1;
+  --sy: 1;
+}
+.ingredient--totopo-r {
+  top: 74%; right: 8%;
+  width: clamp(64px, 7.5vw, 108px);
+  --r: -16deg;
+  --s: -1;
+  --sy: 1;
+}
+.ingredient--corn-bl {
+  top: 68%; left: 18%;
+  width: clamp(50px, 5.8vw, 86px);
+  --r: 8deg;
+  --s: -1;
+  --sy: 1;
+}
+.ingredient--oregano-br {
+  top: 70%; right: 22%;
+  width: clamp(62px, 7vw, 102px);
+  --r: -8deg;
+  --s: -1;
+  --sy: 1;
+}
+
+@media (max-width: 768px) {
+  .hero {
+    min-height: 100svh;
+  }
+
+  .hero__content {
+    padding-top: 5rem;
+    padding-inline: var(--space-md);
+  }
+
+  .hero__slogan {
+    margin-bottom: var(--space-md);
+  }
+
+  .hero__ctas {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* Curated subset of floating ingredients on mobile: enough to feel
+     alive (idle bob + fade-on-scroll) without cluttering a small screen.
+     Hide all, then re-show a few repositioned to the empty side margins. */
+  .hero__ingredients {
+    display: block;
+  }
+
+  .hero__ingredients .ingredient-float {
+    display: none;
+  }
+
+  .ingredient--lime-tl,
+  .ingredient--ancho-tl,
+  .ingredient--oregano-br,
+  .ingredient--corn-r,
+  .ingredient--totopo-l {
+    display: block !important;
+    width: clamp(46px, 14vw, 68px);
+  }
+
+  .ingredient--lime-tl    { top: 13%; left: 4%; right: auto; }
+  .ingredient--ancho-tl   { top: 9%;  left: auto; right: 5%; }
+  .ingredient--oregano-br { top: 30%; left: auto; right: 4%; }
+  .ingredient--corn-r     { top: 34%; left: 5%; right: auto; }
+  .ingredient--totopo-l   { top: 58%; left: 6%; right: auto; }
+
+  /* Bowl raised into the viewport so its float + scroll-scale are visible.
+     Width capped to the viewport (no fixed min) to avoid horizontal overflow
+     on narrow phones — that overflow was forcing the page to zoom out. */
+  .hero__bowl-wrapper {
+    bottom: 8vh;
+  }
+
+  .hero__bowl-img {
+    width: min(92vw, 560px);
+    max-width: none;
+  }
+
+  /* Glow constrained so it never relies on clipping to stay on-screen. */
+  .hero__bowl-glow {
+    width: min(120vw, 460px);
+    height: min(120vw, 460px);
+  }
+}
+
+/* Very narrow phones (≤360px): shrink the floating ingredients and tuck
+   them tighter to the edges so they never crowd the centered title. */
+@media (max-width: 360px) {
+  .ingredient--lime-tl,
+  .ingredient--ancho-tl,
+  .ingredient--oregano-br,
+  .ingredient--corn-r,
+  .ingredient--totopo-l {
+    width: clamp(38px, 12vw, 50px);
+  }
+
+  .ingredient--lime-tl    { top: 12%; left: 2%; }
+  .ingredient--ancho-tl   { top: 8%;  right: 2%; }
+  .ingredient--oregano-br { top: 28%; right: 2%; }
+  .ingredient--corn-r     { top: 32%; left: 2%; }
+  .ingredient--totopo-l   { top: 56%; left: 3%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero__bowl-wrapper {
+    animation: none !important;
+  }
+  .ingredient-inner {
+    animation: none !important;
+  }
+}
+</style>

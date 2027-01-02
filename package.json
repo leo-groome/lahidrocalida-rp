@@ -1,5 +1,5 @@
 {
-  "name": "lahidrocalida-rp",
+  "name": "lahidrocalida",
   "private": true,
   "scripts": {
     "dev": "pnpm --filter frontend dev",
