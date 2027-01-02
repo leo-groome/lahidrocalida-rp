@@ -112,6 +112,25 @@ importers:
         specifier: ^26.0.0
         version: 26.6.12
 
+  apps/menu:
+    dependencies:
+      '@astrojs/sitemap':
+        specifier: ^3.7.3
+        version: 3.7.8
+      '@astrojs/vue':
+        specifier: ^6.0.1
+        version: 6.0.1(@types/node@26.6.12)(astro@6.4.8(@types/node@26.6.12)(jiti@2.7.0)(lightningcss@1.32.0)(rollup@4.62.5)(terser@5.50.0))(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.50.0)(vue@3.5.41(typescript@5.8.3))
+      astro:
+        specifier: ^6.4.8
+        version: 6.4.8(@types/node@26.6.12)(jiti@2.7.0)(lightningcss@1.32.0)(rollup@4.62.5)(terser@5.50.0)
+      vue:
+        specifier: ^3.5.38
+        version: 3.5.41(typescript@5.8.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.6.12
+
 packages:
 
   '@apideck/better-ajv-errors@0.3.7':

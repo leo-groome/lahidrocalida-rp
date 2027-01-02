@@ -1,0 +1,200 @@
+---
+import { RESTAURANT_INFO } from '../data/menu';
+---
+
+<footer class="footer">
+  <div class="fiesta-ribbon" aria-hidden="true"></div>
+
+  <div class="menu-container footer__inner">
+    <div class="footer__brand">
+      <img
+        src="/images/menu/logo.webp"
+        alt={RESTAURANT_INFO.name}
+        width="64"
+        height="64"
+        class="footer__logo"
+        loading="lazy"
+      />
+      <div>
+        <p class="footer__name">{RESTAURANT_INFO.name}</p>
+        <p class="footer__slogan">{RESTAURANT_INFO.slogan}</p>
+      </div>
+    </div>
+
+    <div class="footer__grid">
+      <div class="footer__col">
+        <h2 class="footer__heading">Visítanos</h2>
+        <p class="footer__text">{RESTAURANT_INFO.address.street}</p>
+        <p class="footer__text">
+          {RESTAURANT_INFO.address.postalCode} {RESTAURANT_INFO.address.city}, Ags.
+        </p>
+        <a
+          href={RESTAURANT_INFO.mapsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="footer__link"
+        >
+          Abrir en Google Maps →
+        </a>
+      </div>
+
+      <div class="footer__col">
+        <h2 class="footer__heading">Horario</h2>
+        <p class="footer__text">{RESTAURANT_INFO.hoursDisplay}</p>
+        <p class="footer__muted">{RESTAURANT_INFO.closedDay}</p>
+        <p class="footer__muted">Precios en pesos mexicanos (MXN), IVA incluido.</p>
+      </div>
+
+      <div class="footer__col">
+        <h2 class="footer__heading">Contacto y Pedidos</h2>
+        <ul class="footer__list">
+          <li>
+            <a href={RESTAURANT_INFO.whatsappUrl} target="_blank" rel="noopener noreferrer" class="footer__link">
+              WhatsApp: {RESTAURANT_INFO.phoneDisplay}
+            </a>
+          </li>
+          <li>
+            <a href={RESTAURANT_INFO.uberEatsUrl} target="_blank" rel="noopener noreferrer" class="footer__link">
+              Pedir en Uber Eats
+            </a>
+          </li>
+          <li>
+            <a href={RESTAURANT_INFO.landingUrl} rel="noopener" class="footer__link">
+              Sitio oficial (lahidrocalida.com)
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer__bottom">
+      <p>© {new Date().getFullYear()} {RESTAURANT_INFO.name}</p>
+      <div class="footer__feeds">
+        <a href="/menu.json">menu.json</a>
+        <span aria-hidden="true">·</span>
+        <a href="/llms.txt">llms.txt</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<style>
+.footer {
+  margin-top: 48px;
+  background: var(--navy);
+  color: var(--surface-card);
+}
+
+.footer__inner {
+  padding-top: 32px;
+  padding-bottom: 36px;
+}
+
+.footer__brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid rgba(255, 249, 240, 0.14);
+}
+
+.footer__logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: var(--surface-card);
+  padding: 5px;
+  object-fit: contain;
+}
+
+.footer__name {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  letter-spacing: 0.02em;
+  color: var(--surface-white);
+}
+
+.footer__slogan {
+  font-size: 0.875rem;
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.footer__grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  padding: 24px 0;
+  border-bottom: 1px solid rgba(255, 249, 240, 0.14);
+}
+
+@media (min-width: 700px) {
+  .footer__grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.footer__heading {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: 8px;
+}
+
+.footer__text {
+  font-size: 0.875rem;
+  color: rgba(255, 249, 240, 0.92);
+  margin-bottom: 4px;
+}
+
+.footer__muted {
+  font-size: 0.8125rem;
+  color: rgba(255, 249, 240, 0.68);
+  margin-bottom: 4px;
+}
+
+.footer__list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.footer__link {
+  display: inline-block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--surface-white);
+  text-decoration: underline;
+  text-decoration-color: rgba(244, 179, 36, 0.55);
+  text-underline-offset: 3px;
+  transition: color var(--transition-fast);
+}
+
+.footer__link:hover {
+  color: var(--gold);
+}
+
+.footer__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 18px;
+  font-size: 0.78rem;
+  color: rgba(255, 249, 240, 0.65);
+}
+
+.footer__feeds {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer__feeds a:hover {
+  color: var(--gold);
+}
+</style>

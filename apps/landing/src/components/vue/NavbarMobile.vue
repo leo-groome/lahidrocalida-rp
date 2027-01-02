@@ -69,7 +69,7 @@
           <li><a href="#contacto" @click="close">Contacto</a></li>
           <li>
             <a
-              href="https://wa.me/524493896785"
+              href="https://wa.me/524499797976"
               target="_blank"
               rel="noopener noreferrer"
               class="btn btn--whatsapp"

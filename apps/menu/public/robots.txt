@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://menu.lahidrocalida.com/sitemap-index.xml

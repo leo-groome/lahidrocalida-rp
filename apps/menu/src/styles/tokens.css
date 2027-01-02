@@ -1,0 +1,154 @@
+/* ==========================================================================
+   La Hidrocálida Pozolería — Menú Digital V8 Beige Design System
+   ========================================================================== */
+
+:root {
+  /* V8 Beige Official Palette */
+  --bg-top: #FFD9A8;
+  --bg-mid: #FFCE93;
+  --bg-bottom: #F9BC74;
+  --bg-dot: #F0B56E;
+
+  --surface-card: #FFF9F0;
+  --surface-soft: #FFF2DE;
+  --surface-white: #FFFFFF;
+
+  --navy: #1A2578;
+  --navy-deep: #141D5E;
+  --ink: #1E2A5E;
+  --ink-muted: #3A4270;
+  --ink-soft: rgba(30, 42, 94, 0.68);
+
+  --gold: #F4B324;
+  --gold-deep: #D99610;
+  --green: #2F6B12;
+  --green-bright: #5BA51A;
+  --red: #C0392B;
+  --red-deep: #96281B;
+
+  /* Typography */
+  --font-display: 'Anton', Impact, 'Arial Narrow', sans-serif;
+  --font-body: 'Montserrat', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Radii */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 9999px;
+
+  /* Elevation */
+  --shadow-block: 6px 6px 0 var(--gold), 0 14px 26px rgba(60, 30, 0, 0.22);
+  --shadow-card: 0 12px 28px rgba(60, 30, 0, 0.14), 0 2px 6px rgba(60, 30, 0, 0.08);
+  --shadow-photo: 0 12px 24px rgba(60, 30, 0, 0.24), 0 3px 8px rgba(60, 30, 0, 0.14);
+  --shadow-badge: 0 5px 12px rgba(60, 30, 0, 0.24);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 180ms var(--ease-out);
+  --transition: 280ms var(--ease-out);
+
+  /* Layout */
+  --container-max: 960px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  background-color: var(--bg-mid);
+}
+
+body {
+  min-height: 100vh;
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  background-color: var(--bg-mid);
+  background-image:
+    radial-gradient(var(--bg-dot) 1.35px, transparent 1.45px),
+    linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 45%, var(--bg-bottom) 100%);
+  background-size: 16px 16px, 100% 100%;
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.menu-container {
+  width: 100%;
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding-inline: 16px;
+}
+
+@media (min-width: 640px) {
+  .menu-container {
+    padding-inline: 24px;
+  }
+}
+
+/* Yellow & Green fiesta triangle ribbon (signature V8 divider) */
+.fiesta-ribbon {
+  height: 20px;
+  width: 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='20' viewBox='0 0 56 20'%3E%3Cpolygon points='2,1 26,1 14,19' fill='%23F4B324'/%3E%3Cpolygon points='30,19 54,19 42,1' fill='%235BA51A'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-size: 56px 20px;
+  background-position: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
