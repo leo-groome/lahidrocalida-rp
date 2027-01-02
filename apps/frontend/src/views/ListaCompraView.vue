@@ -23,7 +23,7 @@
         <div v-for="n in 4" :key="n" class="h-16 rounded-xl bg-slate-200 animate-pulse"></div>
       </div>
       <div v-else-if="!detalle" class="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500">
-        Todavía no hay ningún conteo registrado.
+        Todavía no hay ningún conteo cerrado.
       </div>
       <ListaCompraSection v-else :grupos="grupos" />
     </div>
@@ -37,6 +37,7 @@ import api from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import ListaCompraSection from '@/components/inventario/ListaCompraSection.vue'
 import type { Catalogo, Conteo, Detalle, Grupo } from '@/components/inventario/types'
+import { ultimoConteoCerrado } from '@/utils/inventario'
 
 const auth = useAuthStore()
 const error = ref('')
@@ -69,7 +70,7 @@ async function cargar() {
       api.get<Conteo[]>('/inventario/conteos'),
     ])
     proveedores.value = ps.data
-    const ultimo = counts.data[0]
+    const ultimo = ultimoConteoCerrado(counts.data)
     detalle.value = ultimo ? (await api.get(`/inventario/conteos/${ultimo.id}`)).data : null
   } catch (e) {
     mensaje(e)
