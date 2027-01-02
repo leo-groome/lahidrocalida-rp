@@ -2,9 +2,9 @@
 
 Fecha: 2026-10-13. Estado: **implementado en rama; validación de cierre pendiente**.
 Base: `feat/compras-uber-mobile`, auditoría hasta `f8c3de6`.
-Referencia: [auditoría independiente](AUDITORIA_compras-uber-mobile.md#segunda-revisión-independiente--codex-2026-10-13).
+Referencia: [auditoría independiente](AUDITORIA.md#segunda-revisión-independiente--codex-2026-10-13).
 
-**Checkpoint actual y siguiente tarea:** [traspaso a Claude](HANDOFF_CLAUDE_compras-uber-mobile.md).
+**Checkpoint actual y siguiente tarea:** [traspaso a Claude](HANDOFF_CLAUDE.md).
 Los bloques 1–5 tienen implementación y pruebas; el bloque 6 tiene R2 real y barrido
 de navegador, pero no cámara física ni privacidad certificada. El bloque 7 tiene
 checks locales y cambios de CI; falta revisión del PR. Se confirmó además que los

@@ -6,6 +6,7 @@
 
 > **VAL-274 (en revisión):** base fija semanal o tarifa diaria por jornadas trabajadas; la tarifa diaria admite pagos parciales y marca jornadas ya pagadas. Los días fuera de horario se identifican y requieren revisión de extras; las asistencias incompletas bloquean el pago. Pendientes variantes de tarifa por día, resolución de excepciones y validación laboral. Ver [Nómina: reglas y casos](NOMINA.md).
 > **Nota de vigencia (2026-11-25):** Esta fotografía contiene información histórica y no ha sido conciliada íntegramente con el código actual. Para la línea base comprobada y sus límites, consulta [LINEA_BASE.md](LINEA_BASE.md).
+> **Nota de vigencia (2027-01-02):** el rewrite a Go mencionado abajo (`print-service/... rewrite Go pendiente`) ya pasó — el servicio vive en `apps/go-print-service`, instalado y corriendo en la caja del restaurante. `apps/print-service` (Python) se eliminó.
 
 **Última revisión:** 2026-08-25 · rama `v2/sprint-3-jornada` · **Sprint 1 "Fundaciones" (🟢), Sprint 2 "Fiabilidad de pedidos" (🟢) y Sprint 3 "Jornada y sesiones" (🟢) completos** (ver detalle y notas de cierre en [SPRINTS.md](./SPRINTS.md)). Deuda pendiente para triage: `ACCESS_TOKEN_EXPIRE_MINUTES=1440` sin refresh token; JWT en `localStorage` del frontend (expuesto a XSS); CI de backend corre sobre SQLite in-memory, no Postgres (env vars muertas); comentario desactualizado en `models.py:95` y falta `CheckConstraint` en `pedidos.estado`; `pedidos.py` mezcla endpoints `async def` con queries síncronas de SQLAlchemy (migración a AsyncSession/asyncpg, fuera de alcance de S2).
 
@@ -94,7 +95,7 @@ lahidrocalida-rp/
     │       ├── views/              # 9 vistas (8 712 líneas)
     │       ├── components/         # ~30 componentes
     │       └── stores/ services/ api/ router/ utils/ types.ts
-    └── print-service/              # Servicio impresora térmica (Windows → rewrite Go pendiente)
+    └── go-print-service/           # Servicio impresora térmica, Go (Windows) — rewrite completado, ver nota de vigencia arriba
 ```
 
 Tamaño de los routers: `pedidos.py` 1 464 · `turnos.py` 965 · `admin.py` 880 · `gastos.py` 752 ·
@@ -276,7 +277,7 @@ silencio para no bloquear el cobro. Cola con reintentos (máx. 5).
 
 **Ramas:** solo `main` (producción y desarrollo). `flujo-mesero` fue promovida a `main` el 2026-08-24.
 
-**Estructura:** monorepo bajo `apps/` — `apps/backend/`, `apps/frontend/`, `apps/print-service/`.
+**Estructura:** monorepo bajo `apps/` — `apps/backend/`, `apps/frontend/`, `apps/go-print-service/`.
 
 **Detalle de la migración de infraestructura (S0)** en
 [SPRINTS.md](./SPRINTS.md#s0--migración-de-infraestructura): por qué el baseline se generó por

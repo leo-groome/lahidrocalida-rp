@@ -4,7 +4,7 @@ Tipo: negocio (node card) · Fuente: sesión en vivo 01-ene-2027 + confirmación
 
 ERP propio, desarrollado por Leo. `lahidrocalida.vercel.app/admin`. Punto de venta propio integrado. Leo lo usa para administración; es el único usuario de administración hoy.
 
-**Repo/código**: pendiente — Leo va a compartir el proyecto. Cuando eso pase, documentar aquí dónde vive el código, stack y cómo se despliega.
+**Repo/código**: mismo repo que este Brain (`../../apps/backend` — FastAPI + PostgreSQL/Neon async; `../../apps/frontend` — Vue 3 + TypeScript). Deploy: frontend en Vercel, backend en Railway, DB en Neon, CI/CD al hacer push a `main`. Convenciones de código, comandos de desarrollo y arquitectura completa en [AGENTS.md](../../AGENTS.md) y [README.md](../../README.md) de la raíz del repo.
 
 ## Qué tan funcional está cada módulo
 

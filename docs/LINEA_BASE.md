@@ -2,6 +2,8 @@
 
 **Revisión inicial:** 2026-11-25. Esta es una revisión de archivos locales y referencias Git, no una auditoría completa ni una comprobación de producción. El checkout era `feat/nomina-cierre-al-pagar` en `0f52e4c`, con cambios locales previos. `origin/main` local apuntaba a `fd4ecba`, mientras la consulta al remoto devolvió `e1720b5`; por tanto, esta fotografía no asegura describir el último `main` ni el despliegue actual.
 
+> **Nota de vigencia (2027-01-02):** `apps/print-service` (Python) mencionado abajo ya no existe — se eliminó por superado. El servicio de impresión vigente es `apps/go-print-service`.
+
 ## Componentes comprobados
 
 - Monorepo con backend FastAPI y SQLAlchemy en `apps/backend`, frontend Vue 3/TypeScript/Pinia en `apps/frontend` y servicio de impresión en `apps/print-service`.
